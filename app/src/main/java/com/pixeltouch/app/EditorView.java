@@ -1,0 +1,92 @@
+package com.pixeltouch.app;
+import android.content.Context;
+import android.graphics.*;
+import android.view.*;
+import android.widget.*;
+import java.util.*;
+
+final class EditorView extends android.widget.FrameLayout {
+    private final ArrayList<LayoutStore.Circle> circles;
+    private final CanvasView canvas;
+    private final TouchEngine engine=new TouchEngine();
+    private final TextView status;
+    private final SeekBar inner,outer;
+    private int selected=-1;
+    private boolean editing=true, visible=true, syncing=false;
+    private final boolean overlay;
+    EditorView(Context c,boolean overlay,Runnable close){
+        super(c);this.overlay=overlay;circles=new ArrayList<>(LayoutStore.load(c));
+        canvas=new CanvasView(c);addView(canvas,new LayoutParams(-1,-1));
+        LinearLayout panel=new LinearLayout(c);panel.setOrientation(LinearLayout.VERTICAL);panel.setBackgroundColor(0xdd20252d);
+        LinearLayout row=new LinearLayout(c);
+        addButton(row,"+",()->{circles.add(new LayoutStore.Circle(System.nanoTime(),.5f,.5f,.04f,.12f));selected=circles.size()-1;refresh();});
+        addButton(row,"Delete",()->{if(selected>=0){circles.remove(selected);selected=-1;refresh();}});
+        addButton(row,"Save",()->{LayoutStore.save(c,circles);status.setText("Saved");});
+        addButton(row,"Show / hide",()->{visible=!visible;canvas.invalidate();});
+        addButton(row,overlay?"Close":"Edit / test",()->{if(overlay){close.run();return;}editing=!editing;engine.cancelAll();refresh();});
+        panel.addView(row);
+        status=new TextView(c);status.setTextColor(Color.WHITE);panel.addView(status);
+        inner=bar(c,panel,"Button radius",true);outer=bar(c,panel,"Correction radius",false);
+        LayoutParams p=new LayoutParams(-1,-2,Gravity.BOTTOM);addView(panel,p);
+        refresh();
+    }
+    private void addButton(LinearLayout row,String text,Runnable action){
+        Button b=new Button(getContext());b.setText(text);b.setAllCaps(false);b.setOnClickListener(v->action.run());row.addView(b,new LinearLayout.LayoutParams(0,-2,1));
+    }
+    private SeekBar bar(Context c,LinearLayout panel,String name,boolean isInner){
+        LinearLayout r=new LinearLayout(c);TextView label=new TextView(c);label.setText(name);label.setTextColor(Color.WHITE);r.addView(label,new LinearLayout.LayoutParams(dp(140),-2));
+        SeekBar s=new SeekBar(c);s.setMax(499);r.addView(s,new LinearLayout.LayoutParams(0,-2,1));panel.addView(r);
+        s.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            public void onStartTrackingTouch(SeekBar b){} public void onStopTrackingTouch(SeekBar b){}
+            public void onProgressChanged(SeekBar b,int progress,boolean fromUser){
+                if(syncing||!fromUser||selected<0)return;
+                LayoutStore.Circle t=circles.get(selected);float value=(progress+1)/1000f;
+                circles.set(selected,new LayoutStore.Circle(t.id(),t.x(),t.y(),isInner?value:t.inner(),isInner?t.outer():value));publish();canvas.invalidate();
+            }
+        });return s;
+    }
+    private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
+    private void publish(){engine.publish(LayoutStore.pixels(circles,canvas.getWidth(),canvas.getHeight()));}
+    private void refresh(){
+        syncing=true;boolean yes=editing&&selected>=0;inner.setEnabled(yes);outer.setEnabled(yes);
+        if(yes){LayoutStore.Circle t=circles.get(selected);inner.setProgress(Math.round(t.inner()*1000)-1);outer.setProgress(Math.round(t.outer()*1000)-1);}
+        syncing=false;publish();canvas.invalidate();status.setText(editing?"EDIT — drag a center; both radii independent":"LOCAL TEST — no system-wide interception");
+    }
+    private class CanvasView extends View {
+        final Paint p=new Paint(3);final Map<Integer,TouchEngine.Route> marks=new HashMap<>();int drag=-1;
+        CanvasView(Context c){super(c);setBackgroundColor(overlay?Color.TRANSPARENT:0xff10151b);}
+        protected void onSizeChanged(int w,int h,int ow,int oh){publish();}
+        protected void onDraw(Canvas c){
+            super.onDraw(c);
+            if(visible){
+                for(int i=0;i<circles.size();i++){
+                    LayoutStore.Circle t=circles.get(i);float x=t.x()*getWidth(),y=t.y()*getHeight(),s=Math.min(getWidth(),getHeight());
+                    p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(i==selected?4:2);p.setColor(0xff5aa6ff);p.setPathEffect(new DashPathEffect(new float[]{10,8},0));c.drawCircle(x,y,t.outer()*s,p);
+                    p.setPathEffect(null);p.setColor(0xff43e090);c.drawCircle(x,y,t.inner()*s,p);
+                    p.setStyle(Paint.Style.FILL);c.drawCircle(x,y,4,p);p.setTextSize(dp(15));c.drawText(""+(i+1),x+8,y-8,p);
+                }
+            }
+            if(!editing)for(TouchEngine.Route r:marks.values()){p.setColor(r.corrected()?0xff43e090:0xfff0ae45);p.setStyle(Paint.Style.FILL);c.drawCircle(r.x(),r.y(),dp(10),p);}
+        }
+        public boolean onTouchEvent(android.view.MotionEvent e){
+            int a=e.getActionMasked(),i=e.getActionIndex();
+            if(editing){
+                if(a==MotionEvent.ACTION_DOWN){
+                    float best=Float.MAX_VALUE;drag=-1;
+                    for(int k=0;k<circles.size();k++){LayoutStore.Circle t=circles.get(k);float dx=e.getX()-t.x()*getWidth(),dy=e.getY()-t.y()*getHeight(),d=dx*dx+dy*dy;
+                        float hit=Math.max(dp(28),t.inner()*Math.min(getWidth(),getHeight()));if(d<=hit*hit&&d<best){best=d;drag=k;}}
+                    if(drag>=0){selected=drag;refresh();}return true;
+                }
+                if(a==MotionEvent.ACTION_MOVE&&drag>=0){LayoutStore.Circle t=circles.get(drag);circles.set(drag,new LayoutStore.Circle(t.id(),clamp(e.getX()/getWidth()),clamp(e.getY()/getHeight()),t.inner(),t.outer()));publish();invalidate();}
+                if(a==MotionEvent.ACTION_UP||a==MotionEvent.ACTION_CANCEL)drag=-1;
+            } else {
+                if(a==MotionEvent.ACTION_DOWN||a==MotionEvent.ACTION_POINTER_DOWN){long start=System.nanoTime();int id=e.getPointerId(i);TouchEngine.Route r=engine.down(id,e.getX(i),e.getY(i));marks.put(id,r);status.setText("LOCAL: "+(r.corrected()?"corrected":"original")+" / "+((System.nanoTime()-start)/1000)+" µs decision");}
+                else if(a==MotionEvent.ACTION_MOVE){for(int k=0;k<e.getPointerCount();k++){int id=e.getPointerId(k);TouchEngine.Route r=engine.move(id,e.getX(k),e.getY(k));if(r!=null)marks.put(id,r);}}
+                else if(a==MotionEvent.ACTION_UP||a==MotionEvent.ACTION_POINTER_UP){int id=e.getPointerId(i);engine.up(id,e.getX(i),e.getY(i));marks.remove(id);}
+                else if(a==MotionEvent.ACTION_CANCEL){engine.cancelAll();marks.clear();}
+                invalidate();
+            }return true;
+        }
+        private float clamp(float x){return Math.max(0,Math.min(1,x));}
+    }
+}
