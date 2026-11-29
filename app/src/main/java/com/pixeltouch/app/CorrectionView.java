@@ -7,6 +7,8 @@ import java.util.List;
 /** Only correction zones are touchable, using the public Android 13+ API. */
 final class CorrectionView extends View {
     private final List<LayoutStore.Circle> circles;
+    private final List<MatShape.Point> mat;
+    private final Path matPath=new Path();
     private final boolean visible;
     private final CorrectionSession session;
     private final Runnable failure;
@@ -18,15 +20,15 @@ final class CorrectionView extends View {
     private int pointer=-1;
     private boolean enabled,failed,armed;
     private long generation;
-    CorrectionView(Context c,List<LayoutStore.Circle> circles,boolean visible,CorrectionSession session,Runnable failure){
-        super(c);this.circles=List.copyOf(circles);this.visible=visible;this.session=session;this.failure=failure;
+    CorrectionView(Context c,List<LayoutStore.Circle> circles,List<MatShape.Point> mat,boolean visible,CorrectionSession session,Runnable failure){
+        super(c);this.circles=List.copyOf(circles);this.mat=List.copyOf(mat);this.visible=visible;this.session=session;this.failure=failure;
         float d=getResources().getDisplayMetrics().density;dash=new DashPathEffect(new float[]{5*d,4*d},0);paint.setStrokeWidth(Math.max(1,d));setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
     @Override protected void onSizeChanged(int w,int h,int oldw,int oldh){
         super.onSizeChanged(w,h,oldw,oldh);release();enabled=false;
         if(w<=0||h<=0)return;
-        var targets=LayoutStore.pixels(circles,w,h);engine.publish(targets);
-        region=CorrectionRegion.build(targets,w,h);
+        var targets=LayoutStore.pixels(circles,w,h);engine.publishMat(targets,MatShape.pixels(mat,w,h));
+        region=CorrectionRegion.build(targets,mat,w,h);
         long g=++generation;post(()->{if(g==generation&&isAttachedToWindow()&&armed){enabled=true;applyRegion();}});
     }
     void activate(){armed=true;enabled=true;applyRegion();}
@@ -69,7 +71,8 @@ final class CorrectionView extends View {
     @Override protected void onDraw(Canvas c){
         if(!visible)return;
         float w=getWidth(),h=getHeight(),scale=Math.min(w,h);paint.setStyle(Paint.Style.STROKE);
-        for(var t:circles){float x=t.x()*w,y=t.y()*h;paint.setColor(Ui.CYAN);paint.setPathEffect(dash);c.drawCircle(x,y,t.outer()*scale,paint);paint.setColor(Ui.MINT);paint.setPathEffect(null);c.drawCircle(x,y,t.inner()*scale,paint);}
+        MatDrawing.draw(c,paint,matPath,mat,w,h,getResources().getDisplayMetrics().density,false,-1);
+        paint.setStyle(Paint.Style.STROKE);paint.setPathEffect(null);for(var t:circles){float x=t.x()*w,y=t.y()*h;paint.setColor(Ui.MINT);c.drawCircle(x,y,t.inner()*scale,paint);}
     }
     @Override protected void onDetachedFromWindow(){armed=false;enabled=false;generation++;release();super.onDetachedFromWindow();}
 }

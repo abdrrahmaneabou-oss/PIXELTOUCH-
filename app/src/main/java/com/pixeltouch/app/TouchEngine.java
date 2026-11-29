@@ -12,12 +12,24 @@ public final class TouchEngine {
         }
     }
     public record Route(long targetId, float x, float y, boolean corrected) {}
-    private final AtomicReference<List<Target>> layout = new AtomicReference<>(List.of());
+    private record Layout(List<Target> targets,List<MatShape.Point> mat){}
+    private final AtomicReference<Layout> layout = new AtomicReference<>(new Layout(List.of(),null));
     // Fixed Android pointer-ID domain. All active-state operations use the same monitor.
     private final Route[] active = new Route[32];
     private int count;
     private static boolean validId(int p){return p>=0&&p<32;}
-    public void publish(List<Target> targets) { layout.set(List.copyOf(targets)); }
+    public void publish(List<Target> targets) { layout.set(new Layout(List.copyOf(targets),null)); }
+    void publishMat(List<Target> targets,List<MatShape.Point> mat){layout.set(new Layout(List.copyOf(targets),List.copyOf(mat)));}
+    static Route chooseMat(List<Target> targets,List<MatShape.Point> mat,float x,float y){
+        if(!MatShape.contains(mat,x,y))return new Route(-1,x,y,false);
+        Target best=null;double distance=Double.POSITIVE_INFINITY;
+        for(Target t:targets){double dx=(double)x-t.x(),dy=(double)y-t.y(),d=dx*dx+dy*dy;
+            // A direct hit on any green target remains a native touch, including overlaps.
+            if(d<=(double)t.inner()*t.inner())return new Route(t.id(),x,y,false);
+            if(best==null||d<distance||(d==distance&&t.id()<best.id())){best=t;distance=d;}
+        }
+        return best==null?new Route(-1,x,y,false):new Route(best.id(),best.x(),best.y(),true);
+    }
     public static Route choose(List<Target> targets, float x, float y) {
         if (!Float.isFinite(x) || !Float.isFinite(y)) return new Route(-1, x, y, false);
         Target best = null;
@@ -38,7 +50,8 @@ public final class TouchEngine {
         if (!validId(pointer) || !Float.isFinite(x) || !Float.isFinite(y)) return null;
         Route old = active[pointer];
         if (old != null) return old;
-        Route route = choose(layout.get(), x, y);
+        Layout snapshot=layout.get();
+        Route route=snapshot.mat()==null?choose(snapshot.targets(),x,y):chooseMat(snapshot.targets(),snapshot.mat(),x,y);
         active[pointer]=route;count++;
         return route;
     }

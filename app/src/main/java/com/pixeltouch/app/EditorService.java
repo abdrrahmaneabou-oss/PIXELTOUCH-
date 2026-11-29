@@ -88,7 +88,7 @@ public final class EditorService extends Service {
             public void ready(){
                 if(stopping||g!=sessionGeneration||view!=null||session==null)return;
                 removeGuides();
-                correction=new CorrectionView(EditorService.this,saved.circles(),LayoutStore.guidesVisible(EditorService.this),session,()->correctionFailed(g,"Touchable region unavailable"));
+                correction=new CorrectionView(EditorService.this,saved.circles(),saved.mat(),LayoutStore.guidesVisible(EditorService.this),session,()->correctionFailed(g,"Touchable region unavailable"));
                 WindowManager.LayoutParams p=new WindowManager.LayoutParams(-1,-1,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL|WindowManager.LayoutParams.FLAG_SPLIT_TOUCH|WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN|WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,PixelFormat.TRANSLUCENT);
                 p.gravity=Gravity.TOP|Gravity.LEFT;p.alpha=.55f;
@@ -115,7 +115,7 @@ public final class EditorService extends Service {
         removeGuides();
         if(stopping||!Settings.canDrawOverlays(this)||!LayoutStore.guidesVisible(this))return;
         var snapshot=LayoutStore.loadSnapshot(this);if(snapshot.circles().isEmpty())return;
-        guides=new GuideView(this,snapshot.circles());
+        guides=new GuideView(this,snapshot.circles(),snapshot.mat());
         WindowManager.LayoutParams p=new WindowManager.LayoutParams(-1,-1,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE|WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,PixelFormat.TRANSLUCENT);
         p.gravity=Gravity.TOP|Gravity.LEFT;
