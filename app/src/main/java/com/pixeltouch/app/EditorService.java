@@ -16,7 +16,7 @@ public final class EditorService extends Service {
         NotificationManager nm=getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel("editor","PixelTouch editor",NotificationManager.IMPORTANCE_LOW));
         PendingIntent stop=PendingIntent.getService(this,0,new Intent(this,EditorService.class).setAction(STOP),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
-        Notification n=new Notification.Builder(this,"editor").setSmallIcon(android.R.drawable.ic_menu_edit).setContentTitle("PixelTouch editor").setContentText("Local editing only — tap Stop to close").setOngoing(true).addAction(android.R.drawable.ic_menu_close_clear_cancel,"Stop",stop).build();
+        Notification n=new Notification.Builder(this,"editor").setSmallIcon(R.drawable.ic_pt_status).setContentTitle("PixelTouch editor").setContentText("Local editing only — tap Stop to close").setOngoing(true).addAction(android.R.drawable.ic_menu_close_clear_cancel,"Stop",stop).build();
         startForeground(41,n);
         wm=getSystemService(WindowManager.class);
         if(view==null&&bubble==null)openEditor();
@@ -30,19 +30,19 @@ public final class EditorService extends Service {
         WindowManager.LayoutParams p=new WindowManager.LayoutParams(-1,-1,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,PixelFormat.TRANSLUCENT);
         p.gravity=Gravity.TOP|Gravity.LEFT;
-        try{wm.addView(view,p);}catch(RuntimeException e){view=null;stopSelf();}
+        try{wm.addView(view,p);view.animatePanelEntry();}catch(RuntimeException e){safeRemove(view);view=null;stopSelf();}
     }
     private void collapse(){
         if(stopping||view==null||bubble!=null)return;
         if(!Settings.canDrawOverlays(this)){stopping=true;stopSelf();return;}
         if(view!=null){safeRemove(view);view=null;}
-        bubble=new Button(this);bubble.setText("PT • Edit");bubble.setAllCaps(false);bubble.setOnClickListener(v->openEditor());
-        WindowManager.LayoutParams p=new WindowManager.LayoutParams(-2,-2,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+        bubble=new Button(this);bubble.setText("◉  PT");Ui.button(bubble,Ui.CYAN,false);bubble.setContentDescription("Open PixelTouch editor");bubble.setOnClickListener(v->openEditor());
+        WindowManager.LayoutParams p=new WindowManager.LayoutParams(Ui.dp(this,74),Ui.dp(this,42),WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,PixelFormat.TRANSLUCENT);
-        p.gravity=Gravity.TOP|Gravity.RIGHT;
-        try{wm.addView(bubble,p);}catch(RuntimeException e){bubble=null;stopSelf();}
+        p.gravity=Gravity.TOP|Gravity.RIGHT;p.x=Ui.dp(this,12);p.y=Ui.dp(this,12);
+        try{wm.addView(bubble,p);Ui.enter(bubble,.85f);}catch(RuntimeException e){safeRemove(bubble);bubble=null;stopSelf();}
     }
-    private void safeRemove(View v){if(wm!=null&&v!=null)try{wm.removeViewImmediate(v);}catch(IllegalArgumentException|IllegalStateException ignored){}}
+    private void safeRemove(View v){if(wm!=null&&v!=null)try{v.animate().cancel();wm.removeViewImmediate(v);}catch(IllegalArgumentException|IllegalStateException ignored){}}
     public void onDestroy(){stopping=true;if(view!=null){safeRemove(view);view=null;}if(bubble!=null){safeRemove(bubble);bubble=null;}stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();}
     public IBinder onBind(Intent i){return null;}
 }

@@ -24,14 +24,17 @@ final class EditorView extends android.widget.FrameLayout {
     private final boolean overlay;
     EditorView(Context c,boolean overlay,Runnable close){
         super(c);this.overlay=overlay;var snapshot=LayoutStore.loadSnapshot(c);revision=snapshot.revision();circles=new ArrayList<>(snapshot.circles());
-        status=new TextView(c);status.setTextColor(Color.WHITE);
+        status=Ui.label(c,"",Ui.MUTED,10,false);status.setSingleLine(true);status.setEllipsize(android.text.TextUtils.TruncateAt.END);
         canvas=new CanvasView(c);addView(canvas,new LayoutParams(-1,-1));
-        panel=new LinearLayout(c);panel.setOrientation(LinearLayout.VERTICAL);panel.setBackgroundColor(0xdd20252d);
+        panel=new LinearLayout(c);panel.setOrientation(LinearLayout.VERTICAL);panel.setBackground(Ui.card(c,0xf2141e2c,Ui.BORDER,15));panel.setPadding(dp(7),dp(5),dp(7),dp(5));
+        LinearLayout header=new LinearLayout(c);header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView heading=Ui.label(c,overlay?"PIXELTOUCH  /  FLOATING EDITOR":"LAYOUT  /  CONTROL EDITOR",Ui.TEXT,12,true);
+        header.addView(heading,new LinearLayout.LayoutParams(0,-2,1));TextView legend=Ui.label(c,"● Target   ◌ Range",Ui.CYAN,10,false);header.addView(legend);panel.addView(header);
         LinearLayout row=new LinearLayout(c);
-        addButton(row,"+",()->{if(!editing||!canAdd())return; cancelDrag();circles.add(new LayoutStore.Circle(System.nanoTime(),.5f,.5f,.04f,.12f));selected=circles.size()-1;dirty=true;discardDeadline=0;refresh();});
+        addButton(row,"+ Add",()->{if(!editing||!canAdd())return; cancelDrag();circles.add(new LayoutStore.Circle(System.nanoTime(),.5f,.5f,.04f,.12f));selected=circles.size()-1;dirty=true;discardDeadline=0;refresh();});
         addButton(row,"Delete",()->{if(editing&&validSelection()){cancelDrag();circles.remove(selected);selected=-1;dirty=true;refresh();}});
         addButton(row,"Save",()->{if(save())status.setText("Saved");});
-        addButton(row,"Show / hide",()->{visible=!visible;canvas.invalidate();});
+        addButton(row,"Show / hide",()->{visible=!visible;canvas.stopRadiusAnimation();canvas.invalidate();});
         addButton(row,overlay?"Minimize":"Edit / test",()->{if(overlay){if(save())close.run();return;}editing=!editing;resetTouches();refresh();});
         panel.addView(row);
         LinearLayout tools=new LinearLayout(c);
@@ -42,17 +45,17 @@ final class EditorView extends android.widget.FrameLayout {
         addButton(tools,"Panel",()->{LayoutParams lp=(LayoutParams)panel.getLayoutParams();lp.gravity=lp.gravity==Gravity.BOTTOM?Gravity.TOP:Gravity.BOTTOM;panel.setLayoutParams(lp);});
         panel.addView(tools);
         panel.addView(status);
-        innerValue=new TextView(c);outerValue=new TextView(c);innerValue.setTextColor(Color.WHITE);outerValue.setTextColor(Color.WHITE);
+        innerValue=Ui.label(c,"—",Ui.MINT,11,true);outerValue=Ui.label(c,"—",Ui.CYAN,11,true);
         inner=bar(c,panel,"Button radius",true);outer=bar(c,panel,"Correction radius",false);
-        LayoutParams p=new LayoutParams(-1,-2,Gravity.BOTTOM);addView(panel,p);
+        LayoutParams p=new LayoutParams(-1,-2,Gravity.BOTTOM);p.setMargins(dp(8),dp(5),dp(8),dp(5));addView(panel,p);
         refresh();
     }
     private void addButton(LinearLayout row,String text,Runnable action){
-        Button b=new Button(getContext());b.setText(text);b.setAllCaps(false);b.setOnClickListener(v->action.run());row.addView(b,new LinearLayout.LayoutParams(0,-2,1));
+        Button b=new Button(getContext());b.setText(text);Ui.button(b,text.equals("Delete")?Ui.RED:text.equals("Save")?Ui.MINT:Ui.TEXT,text.equals("Save"));b.setOnClickListener(v->action.run());LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(34),1);lp.setMargins(dp(2),dp(2),dp(2),dp(2));row.addView(b,lp);
     }
     private SeekBar bar(Context c,LinearLayout panel,String name,boolean isInner){
-        LinearLayout r=new LinearLayout(c);TextView label=new TextView(c);label.setText(name);label.setTextColor(Color.WHITE);r.addView(label,new LinearLayout.LayoutParams(dp(140),-2));
-        SeekBar s=new SeekBar(c);s.setMax(499);r.addView(s,new LinearLayout.LayoutParams(0,-2,1));r.addView(isInner?innerValue:outerValue,new LinearLayout.LayoutParams(dp(65),-2));panel.addView(r);
+        LinearLayout r=new LinearLayout(c);r.setGravity(Gravity.CENTER_VERTICAL);TextView label=Ui.label(c,name,isInner?Ui.MINT:Ui.CYAN,11,true);r.addView(label,new LinearLayout.LayoutParams(dp(112),-2));
+        SeekBar s=new SeekBar(c);s.setMax(499);android.content.res.ColorStateList tint=android.content.res.ColorStateList.valueOf(isInner?Ui.MINT:Ui.CYAN);s.setProgressTintList(tint);s.setThumbTintList(tint);s.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(Ui.BORDER));r.addView(s,new LinearLayout.LayoutParams(0,dp(29),1));r.addView(isInner?innerValue:outerValue,new LinearLayout.LayoutParams(dp(65),-2));panel.addView(r);
         s.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
             private Long trackingId;
             public void onStartTrackingTouch(SeekBar b){trackingId=validSelection()?circles.get(selected).id():null;}
@@ -60,7 +63,7 @@ final class EditorView extends android.widget.FrameLayout {
             public void onProgressChanged(SeekBar b,int progress,boolean fromUser){
                 if(syncing||!fromUser||!validSelection()||!editing)return;
                 LayoutStore.Circle t=circles.get(selected);if(trackingId!=null&&trackingId!=t.id())return;float value=(progress+1)/1000f;discardDeadline=0;
-                circles.set(selected,new LayoutStore.Circle(t.id(),t.x(),t.y(),isInner?value:t.inner(),isInner?t.outer():value));dirty=true;schedulePublish();updateValues();canvas.postInvalidateOnAnimation();
+                circles.set(selected,new LayoutStore.Circle(t.id(),t.x(),t.y(),isInner?value:t.inner(),isInner?t.outer():value));dirty=true;schedulePublish();updateValues();canvas.animateRadius(t, circles.get(selected));
             }
         });return s;
     }
@@ -76,29 +79,61 @@ final class EditorView extends android.widget.FrameLayout {
     private void schedulePublish(){if(!publishPending){publishPending=true;postOnAnimation(publishTask);}}
     void resetTouches(){engine.clear();canvas.marks.clear();gestureTime=-1;cancelDrag();canvas.invalidate();}
     private void nudge(int dx,int dy){if(!editing||!validSelection()||canvas.getWidth()==0||canvas.getHeight()==0)return;var t=circles.get(selected);circles.set(selected,new LayoutStore.Circle(t.id(),Math.max(0,Math.min(1,t.x()+dx/(float)canvas.getWidth())),Math.max(0,Math.min(1,t.y()+dy/(float)canvas.getHeight())),t.inner(),t.outer()));dirty=true;publish();canvas.invalidate();}
-    protected void onDetachedFromWindow(){removeCallbacks(publishTask);publishPending=false;resetTouches();if(dirty)save();super.onDetachedFromWindow();}
+    protected void onDetachedFromWindow(){panel.animate().cancel();canvas.stopRadiusAnimation();removeCallbacks(publishTask);publishPending=false;resetTouches();if(dirty)save();super.onDetachedFromWindow();}
     @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(!overlay&&!focused)resetTouches();}
     private void publish(){engine.publish(LayoutStore.pixels(circles,canvas.getWidth(),canvas.getHeight()));}
     private void refresh(){
         syncing=true;boolean yes=editing&&validSelection();inner.setEnabled(yes);outer.setEnabled(yes);
         if(yes){LayoutStore.Circle t=circles.get(selected);inner.setProgress(Math.round(t.inner()*1000)-1);outer.setProgress(Math.round(t.outer()*1000)-1);}
-        syncing=false;publish();updateValues();canvas.invalidate();status.setText(editing?"EDIT — drag a center; both radii independent":"LOCAL TEST — no system-wide interception");
+        syncing=false;canvas.stopRadiusAnimation();publish();updateValues();canvas.invalidate();status.setText(editing?"EDIT — drag a center; both radii independent":"LOCAL TEST — no system-wide interception");
     }
+    void animatePanelEntry(){Ui.enter(panel,.97f);}
     private class CanvasView extends View {
-        final Paint p=new Paint(3);final DashPathEffect dash=new DashPathEffect(new float[]{10,8},0);final Map<Integer,TouchEngine.Route> marks=new HashMap<>();int drag=-1,dragPointer=-1;float offsetX,offsetY;
-        CanvasView(Context c){super(c);setBackgroundColor(overlay?Color.TRANSPARENT:0xff10151b);}
-        protected void onSizeChanged(int w,int h,int ow,int oh){resetTouches();publish();if(innerValue!=null&&outerValue!=null)updateValues();}
+        final Paint p=new Paint(3);final DashPathEffect dash=new DashPathEffect(new float[]{dp(5),dp(4)},0);
+        private long animId=Long.MIN_VALUE,animStart;private float fromInner,fromOuter,toInner,toOuter;
+        private static final long RADIUS_MS=140;
+        private float fraction(long now){float t=Math.max(0,Math.min(1,(now-animStart)/(float)RADIUS_MS));return 1-(1-t)*(1-t)*(1-t);}
+        private float lerp(float a,float b,float t){return a+(b-a)*t;}
+        void stopRadiusAnimation(){animId=Long.MIN_VALUE;}
+        void animateRadius(LayoutStore.Circle old,LayoutStore.Circle next){
+            if(!visible||!Ui.motion()){stopRadiusAnimation();invalidate();return;}
+            long now=android.os.SystemClock.uptimeMillis();float t=fraction(now);
+            float startI=animId==old.id()?lerp(fromInner,toInner,t):old.inner();
+            float startO=animId==old.id()?lerp(fromOuter,toOuter,t):old.outer();
+            animId=next.id();animStart=now;fromInner=startI;fromOuter=startO;toInner=next.inner();toOuter=next.outer();postInvalidateOnAnimation();
+        }final Map<Integer,TouchEngine.Route> marks=new HashMap<>();int drag=-1,dragPointer=-1;float offsetX,offsetY;
+        CanvasView(Context c){super(c);setBackgroundColor(overlay?Color.TRANSPARENT:Ui.BG);}
+        protected void onSizeChanged(int w,int h,int ow,int oh){stopRadiusAnimation();resetTouches();publish();if(innerValue!=null&&outerValue!=null)updateValues();}
         protected void onDraw(Canvas c){
             super.onDraw(c);
+            if(!overlay){
+                p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1);p.setColor(0xff192536);
+                int step=Math.max(1,dp(32));for(int x=step;x<getWidth();x+=step)c.drawLine(x,0,x,getHeight(),p);
+                for(int y=step;y<getHeight();y+=step)c.drawLine(0,y,getWidth(),y,p);
+            }
+            long now=android.os.SystemClock.uptimeMillis();float progress=fraction(now);
+            boolean animating=false;
             if(visible){
                 for(int i=0;i<circles.size();i++){
                     LayoutStore.Circle t=circles.get(i);float x=t.x()*getWidth(),y=t.y()*getHeight(),s=Math.min(getWidth(),getHeight());
-                    p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(i==selected?4:2);p.setColor(0xff5aa6ff);p.setPathEffect(dash);c.drawCircle(x,y,t.outer()*s,p);
-                    p.setPathEffect(null);p.setColor(0xff43e090);c.drawCircle(x,y,t.inner()*s,p);
-                    p.setStyle(Paint.Style.FILL);c.drawCircle(x,y,4,p);p.setTextSize(dp(15));c.drawText(""+(i+1),x+8,y-8,p);
+                    boolean sel=i==selected;
+                    float ir=t.inner()*s,or=t.outer()*s;
+                    if(t.id()==animId&&progress<1){ir=lerp(fromInner,toInner,progress)*s;or=lerp(fromOuter,toOuter,progress)*s;animating=true;}
+                    p.setPathEffect(null);p.setStyle(Paint.Style.FILL);p.setColor(sel?0x2354dcff:0x1054dcff);c.drawCircle(x,y,or,p);
+                    p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(sel?2:1));p.setColor(sel?Ui.CYAN:0x9a54dcff);p.setPathEffect(dash);c.drawCircle(x,y,or,p);
+                    p.setPathEffect(null);p.setStyle(Paint.Style.FILL);p.setColor(sel?0x4454f1b3:0x2254f1b3);c.drawCircle(x,y,ir,p);
+                    p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(sel?2:1));p.setColor(sel?Ui.MINT:0xc054f1b3);c.drawCircle(x,y,ir,p);
+                    if(sel){float arm=dp(7);p.setStrokeWidth(dp(1));p.setColor(Ui.TEXT);c.drawLine(x-arm,y,x+arm,y,p);c.drawLine(x,y-arm,x,y+arm,p);
+                        p.setColor(Ui.CYAN);p.setStyle(Paint.Style.FILL);c.drawCircle(x+or,y,dp(3),p);p.setColor(Ui.MINT);c.drawCircle(x,y-ir,dp(3),p);
+                    }
+                    p.setStyle(Paint.Style.FILL);p.setColor(Ui.MINT);c.drawCircle(x,y,dp(2),p);
+                    p.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));p.setTextAlign(Paint.Align.CENTER);p.setTextSize(dp(10));
+                    float tagY=y+Math.max(ir,dp(12))+dp(12);p.setColor(Ui.BG);c.drawRoundRect(x-dp(13),tagY-dp(9),x+dp(13),tagY+dp(5),dp(5),dp(5),p);
+                    p.setColor(Ui.TEXT);c.drawText(Integer.toString(i+1),x,tagY+dp(2),p);
                 }
             }
-            if(!editing)for(TouchEngine.Route r:marks.values()){p.setColor(r.corrected()?0xff43e090:0xfff0ae45);p.setStyle(Paint.Style.FILL);c.drawCircle(r.x(),r.y(),dp(10),p);}
+            if(animating&&visible)postInvalidateOnAnimation();else stopRadiusAnimation();
+            if(!editing)for(TouchEngine.Route r:marks.values()){p.setColor(r.corrected()?Ui.MINT:0xfff0ae45);p.setStyle(Paint.Style.FILL);c.drawCircle(r.x(),r.y(),dp(7),p);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(1));c.drawCircle(r.x(),r.y(),dp(12),p);}
         }
         public boolean onTouchEvent(android.view.MotionEvent e){
             int a=e.getActionMasked(),i=e.getActionIndex();
