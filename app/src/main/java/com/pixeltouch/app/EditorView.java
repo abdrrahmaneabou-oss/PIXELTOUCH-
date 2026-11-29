@@ -15,7 +15,7 @@ final class EditorView extends android.widget.FrameLayout {
     private final LinearLayout panel;
     private long samples,totalNs,maxNs;
     private boolean dirty;
-    private long revision,lastStatsMs;
+    private long revision,lastStatsMs,discardDeadline;
     private boolean publishPending;
     private final Runnable publishTask=()->{publishPending=false;publish();};
     private int selected=-1;
@@ -36,7 +36,7 @@ final class EditorView extends android.widget.FrameLayout {
         addButton(tools,"Copy",()->{if(editing&&validSelection()&&canAdd()){cancelDrag();var t=circles.get(selected);circles.add(new LayoutStore.Circle(System.nanoTime(),Math.min(.98f,t.x()+.035f),Math.min(.98f,t.y()+.035f),t.inner(),t.outer()));selected=circles.size()-1;dirty=true;refresh();}});
         addButton(tools,"◀",()->nudge(-1,0));addButton(tools,"▶",()->nudge(1,0));
         addButton(tools,"▲",()->nudge(0,-1));addButton(tools,"▼",()->nudge(0,1));
-        addButton(tools,"Reload",()->reloadLatest());
+        addButton(tools,"Reload",()->{if(!dirty){reloadLatest();return;}long now=android.os.SystemClock.uptimeMillis();if(now>discardDeadline){discardDeadline=now+3000;status.setText("Tap Reload again within 3 seconds to discard unsaved edits");return;}dirty=false;discardDeadline=0;replaceFromStore();});
         addButton(tools,"Panel",()->{LayoutParams lp=(LayoutParams)panel.getLayoutParams();lp.gravity=lp.gravity==Gravity.BOTTOM?Gravity.TOP:Gravity.BOTTOM;panel.setLayoutParams(lp);});
         panel.addView(tools);
         status=new TextView(c);status.setTextColor(Color.WHITE);panel.addView(status);
@@ -66,13 +66,13 @@ final class EditorView extends android.widget.FrameLayout {
     private boolean canAdd(){if(circles.size()<LayoutStore.MAX_CIRCLES)return true;status.setText("Maximum 256 circles");return false;}
     private void cancelDrag(){canvas.drag=-1;canvas.dragPointer=-1;}
     private boolean save(){if(!dirty)return true;long next=LayoutStore.save(getContext(),circles,revision);if(next<0){status.setText("Layout changed elsewhere — Reload before saving");return false;}revision=next;dirty=false;return true;}
-    void reloadLatest(){var s=LayoutStore.loadSnapshot(getContext());if(dirty){status.setText("Unsaved edits — save first or reopen editor");return;}if(s.revision()==revision)return;resetTouches();circles.clear();circles.addAll(s.circles());revision=s.revision();selected=-1;refresh();}
+    void reloadLatest(){if(!dirty)replaceFromStore();}
+    private void replaceFromStore(){var s=LayoutStore.loadSnapshot(getContext());resetTouches();circles.clear();circles.addAll(s.circles());revision=s.revision();selected=-1;refresh();}
     boolean prepareForOverlay(){return save();}
     private void schedulePublish(){if(!publishPending){publishPending=true;postOnAnimation(publishTask);}}
     void resetTouches(){engine.cancelAll();canvas.marks.clear();cancelDrag();canvas.invalidate();}
     private void nudge(int dx,int dy){if(!editing||!validSelection()||canvas.getWidth()==0||canvas.getHeight()==0)return;var t=circles.get(selected);circles.set(selected,new LayoutStore.Circle(t.id(),Math.max(0,Math.min(1,t.x()+dx/(float)canvas.getWidth())),Math.max(0,Math.min(1,t.y()+dy/(float)canvas.getHeight())),t.inner(),t.outer()));dirty=true;publish();canvas.invalidate();}
     protected void onDetachedFromWindow(){removeCallbacks(publishTask);publishPending=false;resetTouches();if(dirty)save();super.onDetachedFromWindow();}
-    protected void onWindowFocusChangedInternal(boolean focused){if(!focused)resetTouches();}
     @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(!overlay&&!focused)resetTouches();}
     private void publish(){engine.publish(LayoutStore.pixels(circles,canvas.getWidth(),canvas.getHeight()));}
     private void refresh(){

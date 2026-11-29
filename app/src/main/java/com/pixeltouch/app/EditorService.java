@@ -22,6 +22,7 @@ public final class EditorService extends Service {
         return START_NOT_STICKY;
     }
     private void openEditor(){
+        if(!Settings.canDrawOverlays(this)){stopSelf();return;}
         if(bubble!=null){safeRemove(bubble);bubble=null;}
         view=new EditorView(this,true,this::collapse);
         WindowManager.LayoutParams p=new WindowManager.LayoutParams(-1,-1,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -30,6 +31,7 @@ public final class EditorService extends Service {
         try{wm.addView(view,p);}catch(RuntimeException e){view=null;stopSelf();}
     }
     private void collapse(){
+        if(!Settings.canDrawOverlays(this)){stopSelf();return;}
         if(view!=null){safeRemove(view);view=null;}
         bubble=new Button(this);bubble.setText("PT • Edit");bubble.setAllCaps(false);bubble.setOnClickListener(v->openEditor());
         WindowManager.LayoutParams p=new WindowManager.LayoutParams(-2,-2,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,

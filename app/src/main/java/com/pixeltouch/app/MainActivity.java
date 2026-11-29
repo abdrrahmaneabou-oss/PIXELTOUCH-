@@ -17,7 +17,7 @@ public final class MainActivity extends Activity {
         super.onCreate(b);getWindow().getDecorView().setSystemUiVisibility(5894);
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
         LinearLayout top=new LinearLayout(this);
-        Button sh=new Button(this);sh.setText("Shizuku");sh.setOnClickListener(v->{if(Shizuku.pingBinder()&&Shizuku.checkSelfPermission()!=0)Shizuku.requestPermission(10);else update();});top.addView(sh);
+        Button sh=new Button(this);sh.setText("Shizuku");sh.setOnClickListener(v->{try{if(Shizuku.pingBinder()&&Shizuku.checkSelfPermission()!=0)Shizuku.requestPermission(10);else update();}catch(RuntimeException e){update();}});top.addView(sh);
         Button overlay=new Button(this);overlay.setText("Floating editor");overlay.setOnClickListener(v->{
             if(!Settings.canDrawOverlays(this))startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+getPackageName())));
             else if(editor.prepareForOverlay()){try{startForegroundService(new Intent(this,EditorService.class));moveTaskToBack(true);}catch(RuntimeException ex){status.setText("Cannot start overlay: "+ex.getClass().getSimpleName());}}
