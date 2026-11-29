@@ -37,13 +37,13 @@ final class VendorWorker implements AutoCloseable {
     }
     synchronized boolean up(Hold h){
         if(h==null||h!=current||releaseQueued||closed||fault)return false;
-        releaseQueued=true;worker.execute(()->execute(h,true,0,0));return true;
+        releaseQueued=true;releaseUnconfirmed=true;worker.execute(()->execute(h,true,0,0));return true;
     }
     private synchronized boolean allowed(Hold h){return !closed&&!fault&&current==h;}
     private void notifyFailure(String message){try{failure.onFailure(message);}catch(RuntimeException ignored){}}
     private void signal(String message){
         boolean notify;
-        synchronized(this){notify=!fault;fault=true;scheduleCleanupLocked();}
+        synchronized(this){notify=!fault;fault=true;if(current!=null)releaseUnconfirmed=true;scheduleCleanupLocked();}
         if(notify)notifyFailure(message);
     }
     private void execute(Hold h,boolean up,int x,int y){
@@ -54,7 +54,7 @@ final class VendorWorker implements AutoCloseable {
         try{
             if(!allowed(h))return;
             if(up){if(mayBeHeld){backend.up();mayBeHeld=false;releaseUnconfirmed=false;}}
-            else {mayBeHeld=true;releaseUnconfirmed=true;backend.down(x,y);}
+            else {mayBeHeld=true;backend.down(x,y);}
         }catch(Exception e){signal("Vendor call failed: "+e.getClass().getSimpleName());}
         finally{
             boolean completed=state.compareAndSet(0,1);
@@ -69,7 +69,7 @@ final class VendorWorker implements AutoCloseable {
         if(cleanupQueued)return;
         cleanupQueued=true;worker.getQueue().clear();
         worker.execute(()->{
-            try{if(mayBeHeld){backend.up();mayBeHeld=false;releaseUnconfirmed=false;}}
+            try{if(mayBeHeld){backend.up();mayBeHeld=false;}releaseUnconfirmed=false;}
             catch(Exception e){releaseUnconfirmed=true;notifyFailure("Release unconfirmed: "+e.getClass().getSimpleName());}
             finally{timer.shutdownNow();synchronized(this){current=null;releaseQueued=false;}}
         });
@@ -78,6 +78,6 @@ final class VendorWorker implements AutoCloseable {
     synchronized boolean faulted(){return fault;}
     synchronized boolean busy(){return current!=null;}
     boolean releaseUnconfirmed(){return releaseUnconfirmed;}
-    @Override public synchronized void close(){if(closed)return;closed=true;scheduleCleanupLocked();}
+    @Override public synchronized void close(){if(closed)return;closed=true;if(current!=null)releaseUnconfirmed=true;scheduleCleanupLocked();}
     boolean awaitTermination(long time,TimeUnit unit)throws InterruptedException{return worker.awaitTermination(time,unit);}
 }

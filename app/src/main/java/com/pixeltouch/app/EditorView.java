@@ -24,6 +24,7 @@ final class EditorView extends android.widget.FrameLayout {
     private final boolean overlay;
     EditorView(Context c,boolean overlay,Runnable close){
         super(c);this.overlay=overlay;var snapshot=LayoutStore.loadSnapshot(c);revision=snapshot.revision();circles=new ArrayList<>(snapshot.circles());
+        status=new TextView(c);status.setTextColor(Color.WHITE);
         canvas=new CanvasView(c);addView(canvas,new LayoutParams(-1,-1));
         panel=new LinearLayout(c);panel.setOrientation(LinearLayout.VERTICAL);panel.setBackgroundColor(0xdd20252d);
         LinearLayout row=new LinearLayout(c);
@@ -40,7 +41,7 @@ final class EditorView extends android.widget.FrameLayout {
         addButton(tools,"Reload",()->{if(!dirty){reloadLatest();return;}long now=android.os.SystemClock.uptimeMillis();if(now>discardDeadline){discardDeadline=now+3000;status.setText("Tap Reload again within 3 seconds to discard unsaved edits");return;}dirty=false;discardDeadline=0;replaceFromStore();});
         addButton(tools,"Panel",()->{LayoutParams lp=(LayoutParams)panel.getLayoutParams();lp.gravity=lp.gravity==Gravity.BOTTOM?Gravity.TOP:Gravity.BOTTOM;panel.setLayoutParams(lp);});
         panel.addView(tools);
-        status=new TextView(c);status.setTextColor(Color.WHITE);panel.addView(status);
+        panel.addView(status);
         innerValue=new TextView(c);outerValue=new TextView(c);innerValue.setTextColor(Color.WHITE);outerValue.setTextColor(Color.WHITE);
         inner=bar(c,panel,"Button radius",true);outer=bar(c,panel,"Correction radius",false);
         LayoutParams p=new LayoutParams(-1,-2,Gravity.BOTTOM);addView(panel,p);
