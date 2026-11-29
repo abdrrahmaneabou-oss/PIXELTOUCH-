@@ -19,7 +19,7 @@ public final class MainActivity extends Activity {
         Button sh=new Button(this);sh.setText("Shizuku");sh.setOnClickListener(v->{if(Shizuku.pingBinder()&&Shizuku.checkSelfPermission()!=0)Shizuku.requestPermission(10);else update();});top.addView(sh);
         Button overlay=new Button(this);overlay.setText("Floating editor");overlay.setOnClickListener(v->{
             if(!Settings.canDrawOverlays(this))startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+getPackageName())));
-            else {startService(new Intent(this,EditorService.class));moveTaskToBack(true);}
+            else {startForegroundService(new Intent(this,EditorService.class));moveTaskToBack(true);}
         });top.addView(overlay);
         status=new TextView(this);top.addView(status,new LinearLayout.LayoutParams(0,-1,1));root.addView(top);
         root.addView(new EditorView(this,false,()->{}),new LinearLayout.LayoutParams(-1,0,1));setContentView(root);

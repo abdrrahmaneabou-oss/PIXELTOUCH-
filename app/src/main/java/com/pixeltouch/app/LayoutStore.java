@@ -11,8 +11,8 @@ final class LayoutStore {
             JSONArray a = new JSONArray(c.getSharedPreferences("layout",0).getString("circles","[]"));
             for(int i=0;i<a.length();i++){
                 JSONObject j=a.getJSONObject(i);
-                out.add(new Circle(j.getLong("id"),(float)j.getDouble("x"),(float)j.getDouble("y"),
-                    (float)j.getDouble("inner"),(float)j.getDouble("outer")));
+                Circle t=new Circle(j.getLong("id"),(float)j.getDouble("x"),(float)j.getDouble("y"),(float)j.getDouble("inner"),(float)j.getDouble("outer"));
+                if(Float.isFinite(t.x())&&Float.isFinite(t.y())&&Float.isFinite(t.inner())&&Float.isFinite(t.outer())&&t.x()>=0&&t.x()<=1&&t.y()>=0&&t.y()<=1&&t.inner()>0&&t.outer()>0&&out.stream().noneMatch(k->k.id()==t.id()))out.add(t);
             }
         } catch(JSONException ignored) {}
         return out;

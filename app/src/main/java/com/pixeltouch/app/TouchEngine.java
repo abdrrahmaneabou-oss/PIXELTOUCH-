@@ -17,12 +17,13 @@ public final class TouchEngine {
     private final Map<Integer, Route> active = new HashMap<>();
     public void publish(List<Target> targets) { layout.set(List.copyOf(targets)); }
     public static Route choose(List<Target> targets, float x, float y) {
+        if (!Float.isFinite(x) || !Float.isFinite(y)) return new Route(-1, x, y, false);
         Target best = null;
         double distance = Double.POSITIVE_INFINITY;
         // Inner circles are direct-hit regions, but do not rank candidates by penetration.
         for (Target t : targets) {
             double dx = x - t.x(), dy = y - t.y(), d = dx*dx + dy*dy;
-            if (d > (double)t.outer()*t.outer() && d > (double)t.inner()*t.inner()) continue;
+            if (d > (double)t.outer()*t.outer()) continue;
             if (best == null || d < distance || (d == distance && t.id() < best.id())) {
                 best = t; distance = d;
             }
@@ -41,13 +42,17 @@ public final class TouchEngine {
     public Route move(int pointer, float x, float y) {
         Route route = active.get(pointer);
         if (route == null) return null;
-        return route.corrected() ? route : new Route(route.targetId(), x, y, false);
+        if (route.corrected()) return route;
+        Route updated = new Route(route.targetId(), x, y, false);
+        active.put(pointer, updated);
+        return updated;
     }
     public Route up(int pointer, float x, float y) {
         Route route = move(pointer, x, y);
         active.remove(pointer);
         return route;
     }
+    public int activeCount() { return active.size(); }
     public Map<Integer, Route> cancelAll() {
         Map<Integer, Route> cancelled = Map.copyOf(active);
         active.clear();
