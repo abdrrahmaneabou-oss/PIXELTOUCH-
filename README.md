@@ -22,3 +22,6 @@ Fixed 32-slot pointer storage, malformed and stale gesture rejection, missing-po
 
 ## 0.5-alpha — visual refresh
 Dark native theme; adaptive concentric-target launcher icon and monochrome notification icon; connection and permission cards; compact rounded floating editor and bubble; cyan outer range, mint target, selected crosshair, center marker and numbered labels; local preview grid. Radius changes use a single retargetable 140 ms ease-out visual interpolation with no timer queue, stopped when hidden/detached and disabled when system animation is off. Logical radii and nearest-center rules remain unchanged; the rendering interpolation is cosmetic only. Panel and bubble enter in 160 ms. The status cards explicitly distinguish Shizuku connection from live interception; live game correction is still not enabled. No on-device visual or APK build verification yet.
+
+## 0.6-alpha
+Main screen is a scrollable status dashboard in portrait and landscape, with explicit start/stop floating window controls. Starting shows the compact PT overlay first; tapping PT opens the entire circle editor, including local test mode. Toolbar rows scroll horizontally on narrow screens. No live correction in games yet. Orientation uses the user's system rotation preference.

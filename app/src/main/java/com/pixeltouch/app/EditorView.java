@@ -35,26 +35,28 @@ final class EditorView extends android.widget.FrameLayout {
         addButton(row,"Delete",()->{if(editing&&validSelection()){cancelDrag();circles.remove(selected);selected=-1;dirty=true;refresh();}});
         addButton(row,"Save",()->{if(save())status.setText("Saved");});
         addButton(row,"Show / hide",()->{visible=!visible;canvas.stopRadiusAnimation();canvas.invalidate();});
-        addButton(row,overlay?"Minimize":"Edit / test",()->{if(overlay){if(save())close.run();return;}editing=!editing;resetTouches();refresh();});
-        panel.addView(row);
+        addButton(row,"Edit / test",()->{editing=!editing;resetTouches();refresh();});
+        if(overlay)addButton(row,"Minimize",()->{if(save())close.run();});
+        addToolbar(panel,row);
         LinearLayout tools=new LinearLayout(c);
         addButton(tools,"Copy",()->{if(editing&&validSelection()&&canAdd()){cancelDrag();var t=circles.get(selected);circles.add(new LayoutStore.Circle(System.nanoTime(),Math.min(.98f,t.x()+.035f),Math.min(.98f,t.y()+.035f),t.inner(),t.outer()));selected=circles.size()-1;dirty=true;refresh();}});
         addButton(tools,"◀",()->nudge(-1,0));addButton(tools,"▶",()->nudge(1,0));
         addButton(tools,"▲",()->nudge(0,-1));addButton(tools,"▼",()->nudge(0,1));
         addButton(tools,"Reload",()->{if(!dirty){reloadLatest();return;}long now=android.os.SystemClock.uptimeMillis();if(now>discardDeadline){discardDeadline=now+3000;status.setText("Tap Reload again within 3 seconds to discard unsaved edits");return;}dirty=false;discardDeadline=0;replaceFromStore();});
         addButton(tools,"Panel",()->{LayoutParams lp=(LayoutParams)panel.getLayoutParams();lp.gravity=lp.gravity==Gravity.BOTTOM?Gravity.TOP:Gravity.BOTTOM;panel.setLayoutParams(lp);});
-        panel.addView(tools);
+        addToolbar(panel,tools);
         panel.addView(status);
         innerValue=Ui.label(c,"—",Ui.MINT,11,true);outerValue=Ui.label(c,"—",Ui.CYAN,11,true);
         inner=bar(c,panel,"Button radius",true);outer=bar(c,panel,"Correction radius",false);
         LayoutParams p=new LayoutParams(-1,-2,Gravity.BOTTOM);p.setMargins(dp(8),dp(5),dp(8),dp(5));addView(panel,p);
         refresh();
     }
+    private void addToolbar(LinearLayout parent,LinearLayout row){HorizontalScrollView scroll=new HorizontalScrollView(getContext());scroll.setFillViewport(true);scroll.setHorizontalScrollBarEnabled(true);scroll.addView(row,new HorizontalScrollView.LayoutParams(-2,-2));parent.addView(scroll,new LinearLayout.LayoutParams(-1,-2));}
     private void addButton(LinearLayout row,String text,Runnable action){
-        Button b=new Button(getContext());b.setText(text);Ui.button(b,text.equals("Delete")?Ui.RED:text.equals("Save")?Ui.MINT:Ui.TEXT,text.equals("Save"));b.setOnClickListener(v->action.run());LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(34),1);lp.setMargins(dp(2),dp(2),dp(2),dp(2));row.addView(b,lp);
+        Button b=new Button(getContext());b.setText(text);Ui.button(b,text.equals("Delete")?Ui.RED:text.equals("Save")?Ui.MINT:Ui.TEXT,text.equals("Save"));b.setOnClickListener(v->action.run());LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(text.length()>7?88:64),dp(36),1);lp.setMargins(dp(2),dp(2),dp(2),dp(2));row.addView(b,lp);
     }
     private SeekBar bar(Context c,LinearLayout panel,String name,boolean isInner){
-        LinearLayout r=new LinearLayout(c);r.setGravity(Gravity.CENTER_VERTICAL);TextView label=Ui.label(c,name,isInner?Ui.MINT:Ui.CYAN,11,true);r.addView(label,new LinearLayout.LayoutParams(dp(112),-2));
+        LinearLayout r=new LinearLayout(c);r.setGravity(Gravity.CENTER_VERTICAL);TextView label=Ui.label(c,name,isInner?Ui.MINT:Ui.CYAN,11,true);r.addView(label,new LinearLayout.LayoutParams(dp(102),-2));
         SeekBar s=new SeekBar(c);s.setMax(499);android.content.res.ColorStateList tint=android.content.res.ColorStateList.valueOf(isInner?Ui.MINT:Ui.CYAN);s.setProgressTintList(tint);s.setThumbTintList(tint);s.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(Ui.BORDER));r.addView(s,new LinearLayout.LayoutParams(0,dp(29),1));r.addView(isInner?innerValue:outerValue,new LinearLayout.LayoutParams(dp(65),-2));panel.addView(r);
         s.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
             private Long trackingId;

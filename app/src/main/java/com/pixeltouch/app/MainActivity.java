@@ -9,56 +9,53 @@ import android.widget.*;
 import rikka.shizuku.Shizuku;
 
 public final class MainActivity extends Activity {
-    private TextView status,overlayStatus;
-    private EditorView editor;
+    private TextView status,overlayStatus,windowStatus;
     private final Shizuku.OnRequestPermissionResultListener listener=(request,result)->runOnUiThread(this::update);
     private final Shizuku.OnBinderReceivedListener received=()->runOnUiThread(this::update);
     private final Shizuku.OnBinderDeadListener dead=()->runOnUiThread(this::update);
     private int dp(int n){return Ui.dp(this,n);}
-    private LinearLayout card(){
-        LinearLayout c=new LinearLayout(this);c.setOrientation(LinearLayout.VERTICAL);c.setGravity(Gravity.CENTER_VERTICAL);
-        c.setBackground(Ui.card(this,Ui.SURFACE,Ui.BORDER,13));c.setPadding(dp(12),dp(6),dp(12),dp(6));return c;
+    private LinearLayout card(LinearLayout root){
+        LinearLayout c=new LinearLayout(this);c.setOrientation(LinearLayout.VERTICAL);
+        c.setBackground(Ui.card(this,Ui.SURFACE,Ui.BORDER,16));c.setPadding(dp(16),dp(14),dp(16),dp(14));
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(12);root.addView(c,p);return c;
     }
-    private void addCard(LinearLayout row,LinearLayout card,float weight){
-        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-1,weight);p.setMargins(dp(3),0,dp(3),0);row.addView(card,p);
+    private void button(LinearLayout card,String name,int accent,boolean primary,Runnable action){
+        Button b=new Button(this);b.setText(name);Ui.button(b,accent,primary);b.setTextSize(14);b.setOnClickListener(v->action.run());
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,dp(48));p.topMargin=dp(8);card.addView(b,p);
     }
     @Override public void onCreate(Bundle b){
-        super.onCreate(b);getWindow().getDecorView().setSystemUiVisibility(5894);
-        LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(Ui.BG);
-        LinearLayout top=new LinearLayout(this);top.setPadding(dp(6),dp(6),dp(6),dp(4));
-        LinearLayout brand=card();LinearLayout identity=new LinearLayout(this);identity.setGravity(Gravity.CENTER_VERTICAL);
-        ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.ic_pixeltouch);
-        identity.addView(logo,new LinearLayout.LayoutParams(dp(42),dp(42)));
-        LinearLayout names=new LinearLayout(this);names.setOrientation(LinearLayout.VERTICAL);names.setPadding(dp(8),0,0,0);
-        names.addView(Ui.label(this,"PIXELTOUCH",Ui.TEXT,16,true));names.addView(Ui.label(this,"0.5  /  LOCAL PREVIEW",Ui.MUTED,10,false));
-        identity.addView(names);brand.addView(identity);addCard(top,brand,1.15f);
-        LinearLayout connection=card();connection.addView(Ui.label(this,"SHIZUKU",Ui.MUTED,10,true));
-        status=Ui.label(this,"Checking…",Ui.MUTED,12,true);status.setSingleLine(true);connection.addView(status);
-        Button sh=new Button(this);sh.setText("Connect / refresh");Ui.button(sh,Ui.CYAN,false);
-        sh.setOnClickListener(v->{try{if(Shizuku.pingBinder()&&Shizuku.checkSelfPermission()!=0)Shizuku.requestPermission(10);else update();}catch(RuntimeException e){update();}});
-        connection.addView(sh,new LinearLayout.LayoutParams(-1,dp(30)));addCard(top,connection,1f);
-        LinearLayout floating=card();floating.addView(Ui.label(this,"FLOATING EDITOR",Ui.MUTED,10,true));
-        overlayStatus=Ui.label(this,"Checking permission…",Ui.MUTED,12,true);overlayStatus.setSingleLine(true);floating.addView(overlayStatus);
-        Button launch=new Button(this);launch.setText("Open editor");Ui.button(launch,Ui.MINT,true);
-        launch.setOnClickListener(v->{
-            if(!Settings.canDrawOverlays(this)){try{startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+getPackageName())));}catch(RuntimeException ex){overlayStatus.setText("Permission settings unavailable");}}
-            else if(editor.prepareForOverlay()){try{startForegroundService(new Intent(this,EditorService.class));moveTaskToBack(true);}catch(RuntimeException ex){overlayStatus.setText("Cannot start overlay");}}
+        super.onCreate(b);
+        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(Ui.BG);
+        LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(16),dp(16),dp(16),dp(16));scroll.addView(root,new ScrollView.LayoutParams(-1,-2));
+        LinearLayout brand=card(root);LinearLayout identity=new LinearLayout(this);identity.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.ic_pixeltouch);identity.addView(logo,new LinearLayout.LayoutParams(dp(56),dp(56)));
+        LinearLayout names=new LinearLayout(this);names.setOrientation(LinearLayout.VERTICAL);names.setPadding(dp(12),0,0,0);
+        names.addView(Ui.label(this,"PIXELTOUCH",Ui.TEXT,22,true));names.addView(Ui.label(this,"0.6  /  LOCAL PREVIEW",Ui.MUTED,12,false));identity.addView(names);brand.addView(identity);
+        LinearLayout connection=card(root);connection.addView(Ui.label(this,"SHIZUKU",Ui.MUTED,12,true));
+        status=Ui.label(this,"Checking…",Ui.MUTED,16,true);connection.addView(status);
+        button(connection,"Connect / refresh",Ui.CYAN,false,()->{try{if(Shizuku.pingBinder()&&Shizuku.checkSelfPermission()!=0)Shizuku.requestPermission(10);else update();}catch(RuntimeException e){update();}});
+        LinearLayout floating=card(root);floating.addView(Ui.label(this,"FLOATING WINDOW",Ui.TEXT,16,true));
+        overlayStatus=Ui.label(this,"Checking permission…",Ui.MUTED,13,false);floating.addView(overlayStatus);
+        windowStatus=Ui.label(this,"● Stopped",Ui.MUTED,13,true);floating.addView(windowStatus);
+        button(floating,"START FLOATING WINDOW",Ui.MINT,true,()->{
+            if(!Settings.canDrawOverlays(this)){try{startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+getPackageName())));}catch(RuntimeException e){overlayStatus.setText("Permission settings unavailable");}return;}
+            try{startForegroundService(new Intent(this,EditorService.class));windowStatus.setText("Starting…");moveTaskToBack(true);}
+            catch(RuntimeException e){windowStatus.setText("Cannot start floating window");}
         });
-        floating.addView(launch,new LinearLayout.LayoutParams(-1,dp(30)));addCard(top,floating,1f);
-        root.addView(top,new LinearLayout.LayoutParams(-1,dp(88)));
-        editor=new EditorView(this,false,()->{});root.addView(editor,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);
-        Shizuku.addRequestPermissionResultListener(listener);Shizuku.addBinderReceivedListenerSticky(received);Shizuku.addBinderDeadListener(dead);update();
+        button(floating,"STOP FLOATING WINDOW",Ui.RED,false,()->{stopService(new Intent(this,EditorService.class));windowStatus.setText("Stopping…");windowStatus.postDelayed(this::update,300);});
+        TextView hint=Ui.label(this,"Open your game, then tap the floating PT button to add, move, resize, save or hide your circles. Minimize returns to the small PT button.",Ui.MUTED,13,false);hint.setPadding(0,dp(10),0,0);floating.addView(hint);
+        TextView limit=Ui.label(this,"Local editing and testing only. Live game correction is not enabled in this version.",Ui.MUTED,12,false);limit.setPadding(0,dp(8),0,0);floating.addView(limit);
+        setContentView(scroll);Shizuku.addRequestPermissionResultListener(listener);Shizuku.addBinderReceivedListenerSticky(received);Shizuku.addBinderDeadListener(dead);update();
     }
     private void update(){
         if(status==null||isDestroyed())return;
         try{
             boolean connected=Shizuku.pingBinder(),granted=connected&&Shizuku.checkSelfPermission()==0;
-            status.setText(granted?"● Connected":connected?"● Permission required":"● Disconnected");
-            status.setTextColor(granted?Ui.MINT:connected?Ui.CYAN:Ui.RED);
+            status.setText(granted?"● Connected":connected?"● Permission required":"● Disconnected");status.setTextColor(granted?Ui.MINT:connected?Ui.CYAN:Ui.RED);
         }catch(Exception e){status.setText("● Unavailable");status.setTextColor(Ui.RED);}
-        if(overlayStatus!=null){boolean ok=Settings.canDrawOverlays(this);overlayStatus.setText(ok?"● Permission granted":"● Permission required");overlayStatus.setTextColor(ok?Ui.MINT:Ui.CYAN);}
+        boolean ok=Settings.canDrawOverlays(this);overlayStatus.setText(ok?"● Overlay permission granted":"● Overlay permission required");overlayStatus.setTextColor(ok?Ui.MINT:Ui.CYAN);
+        boolean running=EditorService.running;windowStatus.setText(running?"● Floating window active":"● Stopped");windowStatus.setTextColor(running?Ui.MINT:Ui.MUTED);
     }
-    @Override protected void onResume(){super.onResume();if(editor!=null)editor.reloadLatest();update();}
-    @Override protected void onPause(){if(editor!=null)editor.resetTouches();super.onPause();}
+    @Override protected void onResume(){super.onResume();update();}
     @Override protected void onDestroy(){Shizuku.removeRequestPermissionResultListener(listener);Shizuku.removeBinderReceivedListener(received);Shizuku.removeBinderDeadListener(dead);super.onDestroy();}
 }
