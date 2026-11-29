@@ -20,7 +20,8 @@ public final class EditorService extends Service {
     private Button bubble;
     private WindowManager.LayoutParams bubbleParams;
     private boolean stopping;
-    private int anchorX=-1,anchorY=-1;
+    private int anchorX,anchorY;
+    private boolean anchorInitialized;
     private static final String STOP="com.pixeltouch.app.STOP_EDITOR";
     private int dp(int n){return Ui.dp(this,n);}
     public int onStartCommand(Intent intent,int flags,int id){
@@ -47,7 +48,7 @@ public final class EditorService extends Service {
     }
     private void clampBubble(){
         Rect b=bounds();int size=dp(46);
-        if(anchorX<0||anchorY<0){anchorX=b.right-size-dp(8);anchorY=b.top+dp(8);}
+        if(!anchorInitialized){anchorX=b.right-size-dp(8);anchorY=b.top+dp(8);anchorInitialized=true;}
         anchorX=Math.max(b.left,Math.min(Math.max(b.left,b.right-size),anchorX));
         anchorY=Math.max(b.top,Math.min(Math.max(b.top,b.bottom-size),anchorY));
         if(bubbleParams!=null){bubbleParams.x=anchorX;bubbleParams.y=anchorY;}
