@@ -18,7 +18,8 @@ final class EditorView extends android.widget.FrameLayout {
     private int anchorX,anchorY;
     private boolean anchorReady;
     private long samples,totalNs,maxNs;
-    private boolean dirty,runOnClose;
+    private boolean dirty,runOnClose,paused;
+    private final Button runToggle;
     private long revision,lastStatsMs,discardDeadline;
     private long gestureTime=-1;
     private boolean publishPending;
@@ -37,7 +38,9 @@ final class EditorView extends android.widget.FrameLayout {
         header.addView(minimize,new LinearLayout.LayoutParams(dp(32),dp(32)));
         TextView heading=Ui.label(c,"  PIXELTOUCH   ⋮⋮",Ui.TEXT,11,true);heading.setGravity(Gravity.CENTER_VERTICAL);
         heading.setContentDescription("Drag to move editor");
-        header.addView(heading,new LinearLayout.LayoutParams(0,dp(32),1));panel.addView(header);
+        header.addView(heading,new LinearLayout.LayoutParams(0,dp(32),1));
+        runToggle=new Button(c);runToggle.setText("Stop");Ui.button(runToggle,Ui.RED,false);header.addView(runToggle,new LinearLayout.LayoutParams(dp(62),dp(32)));
+        runToggle.setOnClickListener(q->{if(save()){paused=!paused;runOnClose=true;close.run();}});panel.addView(header);
         attachPanelDrag(heading);
         LinearLayout row=new LinearLayout(c);
         addButton(row,"+ Add",()->{if(!editing||!canAdd())return; cancelDrag();circles.add(new LayoutStore.Circle(System.nanoTime(),.5f,.5f,.04f,.12f));selected=circles.size()-1;dirty=true;discardDeadline=0;refresh();});
@@ -49,7 +52,7 @@ final class EditorView extends android.widget.FrameLayout {
         LinearLayout tools=new LinearLayout(c);
         addButton(tools,"Mat first",()->{});Button priority=(Button)tools.getChildAt(tools.getChildCount()-1);
         priority.setOnClickListener(q->{preferMat=!preferMat;cancelDrag();priority.setText(preferMat?"Mat first":"Button first");status.setText(preferMat?"Drag mat edges or vertices":"Drag buttons or mat edges");});priority.setText("Button first");
-        addButton(tools,"Edit/test",()->{editing=!editing;resetTouches();refresh();});
+        addButton(tools,"Edit/test",()->{if(paused)return;editing=!editing;resetTouches();refresh();});
         addButton(tools,"Copy",()->{if(editing&&validSelection()&&canAdd()){cancelDrag();var t=circles.get(selected);circles.add(new LayoutStore.Circle(System.nanoTime(),Math.min(.98f,t.x()+.035f),Math.min(.98f,t.y()+.035f),t.inner(),t.outer()));selected=circles.size()-1;dirty=true;refresh();}});
         addButton(tools,"◀",()->nudge(-1,0));addButton(tools,"▶",()->nudge(1,0));
         addButton(tools,"▲",()->nudge(0,-1));addButton(tools,"▼",()->nudge(0,1));
@@ -122,7 +125,8 @@ final class EditorView extends android.widget.FrameLayout {
     private void replaceFromStore(){var s=LayoutStore.loadSnapshot(getContext());resetTouches();circles.clear();circles.addAll(s.circles());mat.clear();mat.addAll(s.mat());revision=s.revision();selected=-1;refresh();}
     boolean prepareForOverlay(){return save();}
     boolean savedForRun(){return runOnClose;}
-    void prepareToEdit(){runOnClose=false;editing=true;resetTouches();refresh();}
+    boolean pausedForRun(){return paused;}
+    void prepareToEdit(boolean paused){this.paused=paused;runOnClose=false;editing=!paused;runToggle.setText(paused?"Start":"Stop");Ui.button(runToggle,paused?Ui.MINT:Ui.RED,false);resetTouches();refresh();if(paused)status.setText("Paused — tap Start to restore layout");}
     private void schedulePublish(){if(!publishPending){publishPending=true;postOnAnimation(publishTask);}}
     void resetTouches(){engine.clear();canvas.marks.clear();gestureTime=-1;cancelDrag();canvas.invalidate();}
     private void nudge(int dx,int dy){if(!editing||!validSelection()||canvas.getWidth()==0||canvas.getHeight()==0)return;var t=circles.get(selected);circles.set(selected,new LayoutStore.Circle(t.id(),Math.max(0,Math.min(1,t.x()+dx/(float)canvas.getWidth())),Math.max(0,Math.min(1,t.y()+dy/(float)canvas.getHeight())),t.inner(),t.outer()));dirty=true;publish();canvas.invalidate();}
@@ -132,7 +136,7 @@ final class EditorView extends android.widget.FrameLayout {
     private void refresh(){
         syncing=true;boolean yes=editing&&validSelection();inner.setEnabled(yes);
         if(yes){LayoutStore.Circle t=circles.get(selected);inner.setProgress(Math.round(t.inner()*1000)-1);}
-        syncing=false;canvas.stopRadiusAnimation();publish();updateValues();canvas.invalidate();status.setText(editing?"EDIT — drag mat edges / hold a corner to delete":"LOCAL TEST — no system-wide interception");
+        syncing=false;canvas.stopRadiusAnimation();publish();updateValues();canvas.invalidate();status.setText(paused?"Paused — tap Start to restore layout":editing?"EDIT — drag mat edges / hold a corner to delete":"LOCAL TEST — no system-wide interception");
     }
     void animatePanelEntry(){Ui.enter(panel,.97f);}
     private class CanvasView extends View {
@@ -160,7 +164,7 @@ final class EditorView extends android.widget.FrameLayout {
             }
             long now=android.os.SystemClock.uptimeMillis();float progress=fraction(now);
             boolean animating=false;
-            if(visible||editing){
+            if(!paused&&(visible||editing)){
                 MatDrawing.draw(c,p,matPath,mat,getWidth(),getHeight(),getResources().getDisplayMetrics().density,editing,matDrag);
                 for(int i=0;i<circles.size();i++){
                     LayoutStore.Circle t=circles.get(i);float x=t.x()*getWidth(),y=t.y()*getHeight(),s=Math.min(getWidth(),getHeight());
@@ -180,7 +184,7 @@ final class EditorView extends android.widget.FrameLayout {
                 }
             }
             if(animating&&(visible||editing))postInvalidateOnAnimation();else stopRadiusAnimation();
-            if(!editing)for(TouchEngine.Route r:marks.values()){p.setColor(r.corrected()?Ui.MINT:0xfff0ae45);p.setStyle(Paint.Style.FILL);c.drawCircle(r.x(),r.y(),dp(7),p);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(1));c.drawCircle(r.x(),r.y(),dp(12),p);}
+            if(!paused&&!editing)for(TouchEngine.Route r:marks.values()){p.setColor(r.corrected()?Ui.MINT:0xfff0ae45);p.setStyle(Paint.Style.FILL);c.drawCircle(r.x(),r.y(),dp(7),p);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(1));c.drawCircle(r.x(),r.y(),dp(12),p);}
         }
         private final Path matPath=new Path();
         private int matDrag=-1,matPointer=-1,edgeIndex=-1;
@@ -222,6 +226,7 @@ final class EditorView extends android.widget.FrameLayout {
             dirty=true;discardDeadline=0;schedulePublish();postInvalidateOnAnimation();status.setText("Mat • "+mat.size()+" vertices");
         }
         public boolean onTouchEvent(android.view.MotionEvent e){
+            if(paused)return true;
             int a=e.getActionMasked(),i=e.getActionIndex();
             if(a==MotionEvent.ACTION_CANCEL){resetTouches();return true;}
             if(e.getPointerCount()==0||i>=e.getPointerCount()){resetTouches();return true;}

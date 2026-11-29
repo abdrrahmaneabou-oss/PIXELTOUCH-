@@ -20,7 +20,7 @@ public final class EditorService extends Service {
     private GuideView guides;
     private CorrectionView correction;
     private CorrectionSession session;
-    private boolean sessionReady;
+    private boolean sessionReady,paused;
     static volatile String correctionStatus="Stopped";
     private WindowManager.LayoutParams correctionParams;
     private final android.os.Handler main=new android.os.Handler(android.os.Looper.getMainLooper());
@@ -65,11 +65,11 @@ public final class EditorService extends Service {
         if(stopping||view!=null)return;
         if(!Settings.canDrawOverlays(this)){stopping=true;stopSelf();return;}
         if(bubble!=null){int[] xy=new int[2];bubble.getLocationOnScreen(xy);anchorX=xy[0];anchorY=xy[1];safeRemove(bubble);bubble=null;bubbleParams=null;}
-        removeRuntime();setStatus("Editing — correction paused");removeGuides();view=draft!=null?draft:new EditorView(this,true,this::collapse);draft=null;view.prepareToEdit();
+        removeRuntime();setStatus("Editing — correction paused");removeGuides();view=draft!=null?draft:new EditorView(this,true,this::collapse);draft=null;view.prepareToEdit(paused);
         view.setPanelAnchor(anchorX,anchorY);
         WindowManager.LayoutParams p=new WindowManager.LayoutParams(-1,-1,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,PixelFormat.TRANSLUCENT);
-        p.gravity=Gravity.TOP|Gravity.LEFT;
+        p.gravity=Gravity.TOP|Gravity.LEFT;configureFrame(p);
         try{wm.addView(view,p);view.animatePanelEntry();}catch(RuntimeException e){safeRemove(view);view=null;stopSelf();}
     }
     private void collapse(){
@@ -77,7 +77,7 @@ public final class EditorService extends Service {
         if(!Settings.canDrawOverlays(this)){stopping=true;stopSelf();return;}
         anchorX=view.panelScreenX();anchorY=view.panelScreenY();
         if(!view.savedForRun()){notice("Layout not saved; please save before minimizing");return;}
-        draft=view;view=null;safeRemove(draft);showRuntime();showBubble();
+        paused=view.pausedForRun();draft=view;view=null;safeRemove(draft);if(paused){stopCorrection();removeGuides();setStatus("Paused");}else showRuntime();showBubble();
     }
     private void setStatus(String state){
         correctionStatus=state;
@@ -92,18 +92,23 @@ public final class EditorService extends Service {
         sessionGeneration++;removeRuntime();sessionReady=false;
         if(session!=null){session.close();session=null;}
     }
+    private void configureFrame(WindowManager.LayoutParams p){
+        if(android.os.Build.VERSION.SDK_INT>=30){p.setFitInsetsTypes(0);p.layoutInDisplayCutoutMode=WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;}
+    }
+    private Rect frame(){return new Rect(wm.getCurrentWindowMetrics().getBounds());}
     private void showRuntime(){
         if(stopping||view!=null)return;
-        removeRuntime();removeGuides();
+        removeRuntime();removeGuides();if(paused){setStatus("Paused");return;}
         var saved=LayoutStore.loadSnapshot(this);
         if(saved.circles().isEmpty()){setStatus("Add green targets");return;}
         if(android.os.Build.VERSION.SDK_INT<33){showGuides();setStatus("Error: Android 13+ required");return;}
         // Keep drawing on the same surface before, during and after backend initialization.
-        CorrectionView c=new CorrectionView(this,saved.circles(),saved.mat(),LayoutStore.guidesVisible(this),()->runtimeFailure("Touchable region unavailable"));
+        Rect screen=frame();RuntimeGeometry.Crop crop=RuntimeGeometry.crop(saved.mat(),screen.width(),screen.height(),dp(2));
+        CorrectionView c=new CorrectionView(this,saved.circles(),saved.mat(),LayoutStore.guidesVisible(this),screen.width(),screen.height(),screen.left,screen.top,crop,()->runtimeFailure("Touchable region unavailable"));
         correction=c;
-        WindowManager.LayoutParams p=new WindowManager.LayoutParams(-1,-1,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+        WindowManager.LayoutParams p=new WindowManager.LayoutParams(crop.width(),crop.height(),WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL|WindowManager.LayoutParams.FLAG_SPLIT_TOUCH|WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN|WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,PixelFormat.TRANSLUCENT);
-        p.gravity=Gravity.TOP|Gravity.LEFT;p.alpha=.55f;
+        p.gravity=Gravity.TOP|Gravity.LEFT;p.x=crop.x();p.y=crop.y();configureFrame(p);p.alpha=LayoutStore.guidesVisible(this)?.55f:.01f;
         correctionParams=p;
         try{wm.addView(c,p);}catch(RuntimeException ex){removeRuntime();showGuides();setStatus("Error: overlay attach "+ex.getClass().getSimpleName());notice(correctionStatus);return;}
         if(sessionReady&&session!=null){setStatus("Preparing touch region");enableWhenReady(c,0);}
@@ -132,7 +137,7 @@ public final class EditorService extends Service {
             if(attempt>=120){runtimeFailure("Surface or vendor slot not ready");return;}
             main.postDelayed(()->enableWhenReady(c,attempt+1),16);return;
         }
-        if(!c.hasRegion()){runtimeFailure("Correction region empty: expand mat beyond green circles");return;}
+        c.syncWindowCoordinates();if(!c.hasRegion()){runtimeFailure("Correction region empty: expand mat beyond green circles");return;}
         try{
             // Same successful 0.10 window flags and region API. Never change visibility to enable capture.
             c.getRootSurfaceControl().setTouchableRegion(new android.graphics.Region());
@@ -140,7 +145,7 @@ public final class EditorService extends Service {
             wm.updateViewLayout(c,p);
             c.postOnAnimation(()->{
                 if(c!=correction||view!=null||stopping||session==null||!sessionReady)return;
-                if(c.activate(session))setStatus("Active • "+(LayoutStore.guidesVisible(this)?"visible":"hidden")+" • "+c.regionBounds());
+                c.syncWindowCoordinates();if(c.activate(session))setStatus("Active • "+(LayoutStore.guidesVisible(this)?"visible":"hidden")+" • "+c.regionBounds());
             });
         }catch(RuntimeException e){runtimeFailure("Cannot enable correction: "+e.getClass().getSimpleName());}
     }
@@ -161,10 +166,12 @@ public final class EditorService extends Service {
         removeGuides();
         if(stopping||!Settings.canDrawOverlays(this)||!LayoutStore.guidesVisible(this))return;
         var snapshot=LayoutStore.loadSnapshot(this);if(snapshot.circles().isEmpty())return;
-        guides=new GuideView(this,snapshot.circles(),snapshot.mat());
-        WindowManager.LayoutParams p=new WindowManager.LayoutParams(-1,-1,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+        if(android.os.Build.VERSION.SDK_INT<30)return;
+        Rect screen=frame();var crop=RuntimeGeometry.crop(snapshot.mat(),screen.width(),screen.height(),dp(2));
+        guides=new GuideView(this,snapshot.circles(),snapshot.mat(),screen.width(),screen.height(),crop.x(),crop.y());
+        WindowManager.LayoutParams p=new WindowManager.LayoutParams(crop.width(),crop.height(),WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE|WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,PixelFormat.TRANSLUCENT);
-        p.gravity=Gravity.TOP|Gravity.LEFT;
+        p.gravity=Gravity.TOP|Gravity.LEFT;p.x=crop.x();p.y=crop.y();configureFrame(p);
         // Window opacity matters for Android 12+ touch pass-through, not just paint alpha.
         p.alpha=.55f;
         if(android.os.Build.VERSION.SDK_INT>=31){
@@ -213,7 +220,7 @@ public final class EditorService extends Service {
         if(bubble==null||bubbleParams==null||stopping)return;
         clampBubble();try{wm.updateViewLayout(bubble,bubbleParams);}catch(RuntimeException e){stopSelf();}
     }
-    @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);if(bubble!=null)bubble.post(this::updateBubblePosition);}
+    @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);if(bubble!=null)bubble.post(()->{if(!stopping&&view==null&&!paused){if(bubble!=null){safeRemove(bubble);bubble=null;bubbleParams=null;}showRuntime();showBubble();}updateBubblePosition();});}
     private void safeRemove(View v){if(wm!=null&&v!=null)try{v.animate().cancel();wm.removeViewImmediate(v);}catch(IllegalArgumentException|IllegalStateException ignored){}}
     public void onDestroy(){running=false;stopping=true;main.removeCallbacksAndMessages(null);setStatus("Stopped");stopCorrection();removeGuides();if(view!=null){safeRemove(view);view=null;}draft=null;if(bubble!=null){safeRemove(bubble);bubble=null;}bubbleParams=null;stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();}
     public IBinder onBind(Intent i){return null;}
