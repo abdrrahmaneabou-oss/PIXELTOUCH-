@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 android {
     namespace 'com.pixeltouch.app'
     compileSdk 35
-    defaultConfig { applicationId 'com.pixeltouch.app'; minSdk 26; targetSdk 34; versionCode 14; versionName '0.14-alpha' }
+    defaultConfig { applicationId 'com.pixeltouch.app'; minSdk 26; targetSdk 34; versionCode 15; versionName '0.15-alpha' }
     compileOptions { coreLibraryDesugaringEnabled true; sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 dependencies {

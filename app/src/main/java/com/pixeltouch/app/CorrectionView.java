@@ -91,7 +91,8 @@ final class CorrectionView extends View {
         return true;
     }
     @Override protected void onDraw(Canvas c){
-        if(!visible)return;
+        // Clear only this view's pixels, never change the window alpha, touch region or flags.
+        if(!visible){c.drawColor(Color.TRANSPARENT,PorterDuff.Mode.CLEAR);return;}
         float w=frameW,h=frameH,scale=Math.min(w,h);paint.setStyle(Paint.Style.STROKE);c.save();c.translate(-localX,-localY);
         MatDrawing.draw(c,paint,matPath,mat,w,h,getResources().getDisplayMetrics().density,false,-1);
         paint.setStyle(Paint.Style.STROKE);paint.setPathEffect(null);for(var t:circles){float x=t.x()*w,y=t.y()*h;paint.setColor(Ui.MINT);c.drawCircle(x,y,t.inner()*scale,paint);}c.restore();

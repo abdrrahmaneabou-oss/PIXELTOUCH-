@@ -116,7 +116,8 @@ public final class EditorService extends Service {
         correction=c;
         WindowManager.LayoutParams p=new WindowManager.LayoutParams(crop.width(),crop.height(),WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL|WindowManager.LayoutParams.FLAG_SPLIT_TOUCH|WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN|WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,PixelFormat.TRANSLUCENT);
-        p.gravity=Gravity.TOP|Gravity.LEFT;p.x=crop.x();p.y=crop.y();configureFrame(p);p.alpha=LayoutStore.guidesVisible(this)?.55f:.01f;
+        p.gravity=Gravity.TOP|Gravity.LEFT;p.x=crop.x();p.y=crop.y();configureFrame(p);// Keep the input window's opacity identical in both modes; only its drawn pixels change.
+        p.alpha=.55f;
         correctionParams=p;
         try{wm.addView(c,p);}catch(RuntimeException ex){removeRuntime();showGuides();setStatus("Error: overlay attach "+ex.getClass().getSimpleName());notice(correctionStatus);return;}
         if(sessionReady&&session!=null){setStatus("Preparing touch region");enableWhenReady(c,0);}
