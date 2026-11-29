@@ -9,7 +9,7 @@ import android.widget.*;
 import rikka.shizuku.Shizuku;
 
 public final class MainActivity extends Activity {
-    private TextView status,overlayStatus,windowStatus;
+    private TextView status,overlayStatus,windowStatus,touchStats;
     private final Shizuku.OnRequestPermissionResultListener listener=(request,result)->runOnUiThread(this::update);
     private final Shizuku.OnBinderReceivedListener received=()->runOnUiThread(this::update);
     private final Shizuku.OnBinderDeadListener dead=()->runOnUiThread(this::update);
@@ -30,7 +30,7 @@ public final class MainActivity extends Activity {
         LinearLayout brand=card(root);LinearLayout identity=new LinearLayout(this);identity.setGravity(Gravity.CENTER_VERTICAL);
         ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.ic_pixeltouch);identity.addView(logo,new LinearLayout.LayoutParams(dp(56),dp(56)));
         LinearLayout names=new LinearLayout(this);names.setOrientation(LinearLayout.VERTICAL);names.setPadding(dp(12),0,0,0);
-        names.addView(Ui.label(this,"PIXELTOUCH",Ui.TEXT,22,true));names.addView(Ui.label(this,"0.13  /  FREEFORM MAT",Ui.MUTED,12,false));identity.addView(names);brand.addView(identity);
+        names.addView(Ui.label(this,"PIXELTOUCH",Ui.TEXT,22,true));names.addView(Ui.label(this,"0.14  /  LOW LATENCY",Ui.MUTED,12,false));identity.addView(names);brand.addView(identity);
         LinearLayout connection=card(root);connection.addView(Ui.label(this,"SHIZUKU",Ui.MUTED,12,true));
         status=Ui.label(this,"Checking…",Ui.MUTED,16,true);connection.addView(status);
         button(connection,"Connect / refresh",Ui.CYAN,false,()->{try{if(Shizuku.pingBinder()&&Shizuku.checkSelfPermission()!=0)Shizuku.requestPermission(10);else update();}catch(RuntimeException e){update();}});
@@ -42,6 +42,12 @@ public final class MainActivity extends Activity {
             try{startForegroundService(new Intent(this,EditorService.class));windowStatus.setText("Starting…");moveTaskToBack(true);}
             catch(RuntimeException e){windowStatus.setText("Cannot start floating window");}
         });
+        button(floating,"TEST GUIDES ONLY",Ui.CYAN,false,()->{
+            if(!Settings.canDrawOverlays(this)){overlayStatus.setText("Overlay permission required");return;}
+            try{startForegroundService(new Intent(this,EditorService.class).setAction(EditorService.GUIDES_ONLY));moveTaskToBack(true);}catch(RuntimeException e){windowStatus.setText("Cannot start test");}
+        });
+        touchStats=Ui.label(this,"No corrected touches yet",Ui.MUTED,11,false);floating.addView(touchStats);
+        floating.addView(Ui.label(this,"Compare camera swipes in normal mode, Guides Only (no touch interception), and Stop All. Reopen this screen to read input timing.",Ui.MUTED,12,false));
         button(floating,"STOP ALL",Ui.RED,false,()->{stopService(new Intent(this,EditorService.class));finishAndRemoveTask();});
         TextView hint=Ui.label(this,"Open your game, then tap the floating PT button to add green targets and drag the blue mat edges to reshape it. Drag the title to move the panel; red − minimizes it to a draggable circle.",Ui.MUTED,13,false);hint.setPadding(0,dp(10),0,0);floating.addView(hint);
         TextView limit=Ui.label(this,"Save updates the cropped mat and minimizes. Show/Hide controls guides only. Stop pauses correction; Start restores the saved layout. Stop All closes the service and app. Experimental correction on Android 13+: Save starts the Nubia engine. One corrected finger at a time; other touches should pass through.",Ui.MUTED,12,false);limit.setPadding(0,dp(8),0,0);floating.addView(limit);
@@ -57,6 +63,7 @@ public final class MainActivity extends Activity {
             status.setText(granted?"● Connected":connected?"● Permission required":"● Disconnected");status.setTextColor(granted?Ui.MINT:connected?Ui.CYAN:Ui.RED);
         }catch(Exception e){status.setText("● Unavailable");status.setTextColor(Ui.RED);}
         boolean ok=Settings.canDrawOverlays(this);overlayStatus.setText(ok?"● Overlay permission granted":"● Overlay permission required");overlayStatus.setTextColor(ok?Ui.MINT:Ui.CYAN);
+        if(touchStats!=null)touchStats.setText(EditorService.inputStats);
         boolean running=EditorService.running;windowStatus.setText(running?"● "+EditorService.correctionStatus:"● Stopped");windowStatus.setTextColor(running?(EditorService.correctionStatus.startsWith("Error")?Ui.RED:EditorService.correctionStatus.startsWith("Active")?Ui.MINT:Ui.CYAN):Ui.MUTED);
     }
     @Override protected void onResume(){super.onResume();update();}

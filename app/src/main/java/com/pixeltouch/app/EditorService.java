@@ -20,7 +20,9 @@ public final class EditorService extends Service {
     private GuideView guides;
     private CorrectionView correction;
     private CorrectionSession session;
-    private boolean sessionReady,paused;
+    private boolean sessionReady,paused,passiveTest;
+    static final String GUIDES_ONLY="com.pixeltouch.app.GUIDES_ONLY";
+    static volatile String inputStats="No corrected touches yet";
     static volatile String correctionStatus="Stopped";
     private WindowManager.LayoutParams correctionParams;
     private final android.os.Handler main=new android.os.Handler(android.os.Looper.getMainLooper());
@@ -42,7 +44,11 @@ public final class EditorService extends Service {
         Notification n=new Notification.Builder(this,"editor").setSmallIcon(R.drawable.ic_pt_status).setContentTitle("PixelTouch editor").setContentText("Tap the floating circle to edit — Stop to close").setOngoing(true).addAction(android.R.drawable.ic_menu_close_clear_cancel,"Stop",stop).build();
         startForeground(41,n);
         wm=getSystemService(WindowManager.class);
-        if(view==null&&bubble==null){showRuntime();showBubble();}
+        if(view==null){
+            passiveTest=intent!=null&&GUIDES_ONLY.equals(intent.getAction());paused=false;
+            if(bubble!=null){safeRemove(bubble);bubble=null;bubbleParams=null;}
+            showRuntime();showBubble();
+        }
         return START_NOT_STICKY;
     }
     private Rect bounds(){
@@ -77,7 +83,7 @@ public final class EditorService extends Service {
         if(!Settings.canDrawOverlays(this)){stopping=true;stopSelf();return;}
         anchorX=view.panelScreenX();anchorY=view.panelScreenY();
         if(!view.savedForRun()){notice("Layout not saved; please save before minimizing");return;}
-        paused=view.pausedForRun();draft=view;view=null;safeRemove(draft);if(paused){stopCorrection();removeGuides();setStatus("Paused");}else showRuntime();showBubble();
+        paused=view.pausedForRun();passiveTest=false;draft=view;view=null;safeRemove(draft);if(paused){stopCorrection();removeGuides();setStatus("Paused");}else showRuntime();showBubble();
     }
     private void setStatus(String state){
         correctionStatus=state;
@@ -99,12 +105,14 @@ public final class EditorService extends Service {
     private void showRuntime(){
         if(stopping||view!=null)return;
         removeRuntime();removeGuides();if(paused){setStatus("Paused");return;}
+        if(passiveTest){stopCorrection();showGuides();setStatus("Test: guides only — no interception or injection");return;}
+        inputStats="No corrected touches yet";
         var saved=LayoutStore.loadSnapshot(this);
         if(saved.circles().isEmpty()){setStatus("Add green targets");return;}
         if(android.os.Build.VERSION.SDK_INT<33){showGuides();setStatus("Error: Android 13+ required");return;}
         // Keep drawing on the same surface before, during and after backend initialization.
         Rect screen=frame();RuntimeGeometry.Crop crop=RuntimeGeometry.crop(saved.mat(),screen.width(),screen.height(),dp(2));
-        CorrectionView c=new CorrectionView(this,saved.circles(),saved.mat(),LayoutStore.guidesVisible(this),screen.width(),screen.height(),screen.left,screen.top,crop,()->runtimeFailure("Touchable region unavailable"));
+        CorrectionView c=new CorrectionView(this,saved.circles(),saved.mat(),LayoutStore.guidesVisible(this),screen.width(),screen.height(),screen.left,screen.top,crop,(source,message)->{if(source==correction)runtimeFailure(message);});
         correction=c;
         WindowManager.LayoutParams p=new WindowManager.LayoutParams(crop.width(),crop.height(),WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL|WindowManager.LayoutParams.FLAG_SPLIT_TOUCH|WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN|WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,PixelFormat.TRANSLUCENT);
@@ -145,7 +153,8 @@ public final class EditorService extends Service {
             wm.updateViewLayout(c,p);
             c.postOnAnimation(()->{
                 if(c!=correction||view!=null||stopping||session==null||!sessionReady)return;
-                c.syncWindowCoordinates();if(c.activate(session))setStatus("Active • "+(LayoutStore.guidesVisible(this)?"visible":"hidden")+" • "+c.regionBounds());
+                c.syncWindowCoordinates();if(c.getWidth()>p.width+2||c.getHeight()>p.height+2){runtimeFailure("Window exceeds saved mat bounds");return;}
+                if(c.activate(session))setStatus("Active • "+(LayoutStore.guidesVisible(this)?"visible":"hidden")+" • "+c.regionBounds());
             });
         }catch(RuntimeException e){runtimeFailure("Cannot enable correction: "+e.getClass().getSimpleName());}
     }
@@ -222,6 +231,6 @@ public final class EditorService extends Service {
     }
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);if(bubble!=null)bubble.post(()->{if(!stopping&&view==null&&!paused){if(bubble!=null){safeRemove(bubble);bubble=null;bubbleParams=null;}showRuntime();showBubble();}updateBubblePosition();});}
     private void safeRemove(View v){if(wm!=null&&v!=null)try{v.animate().cancel();wm.removeViewImmediate(v);}catch(IllegalArgumentException|IllegalStateException ignored){}}
-    public void onDestroy(){running=false;stopping=true;main.removeCallbacksAndMessages(null);setStatus("Stopped");stopCorrection();removeGuides();if(view!=null){safeRemove(view);view=null;}draft=null;if(bubble!=null){safeRemove(bubble);bubble=null;}bubbleParams=null;stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();}
+    public void onDestroy(){running=false;stopping=true;main.removeCallbacksAndMessages(null);setStatus("Stopped");inputStats="No corrected touches yet";stopCorrection();removeGuides();if(view!=null){safeRemove(view);view=null;}draft=null;if(bubble!=null){safeRemove(bubble);bubble=null;}bubbleParams=null;stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();}
     public IBinder onBind(Intent i){return null;}
 }

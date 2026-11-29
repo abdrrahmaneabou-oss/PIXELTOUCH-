@@ -54,6 +54,7 @@ final class CorrectionSession {
     VendorWorker.Hold down(int x,int y){return !closed&&worker!=null?worker.down(x,y):null;}
     boolean up(VendorWorker.Hold hold){return worker!=null&&worker.up(hold);}
     boolean busy(){return worker!=null&&worker.busy();}
+    String timing(){return worker==null?"Vendor idle":"Queue: "+worker.lastQueueUs()+" µs | Call: "+worker.lastBinderUs()+" µs";}
     boolean faulted(){return closed||worker==null||worker.faulted();}
     private void fail(String m){if(closed)return;listener.failed(m==null?"Vendor unavailable":m);close();}
     private void unbind(){if(bound){bound=false;try{Shizuku.unbindUserService(args,connection,true);}catch(RuntimeException ignored){}}}
