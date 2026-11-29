@@ -17,6 +17,7 @@ public final class EditorService extends Service {
     static volatile boolean running;
     private WindowManager wm;
     private EditorView view,draft;
+    private GuideView guides;
     private Button bubble;
     private WindowManager.LayoutParams bubbleParams;
     private boolean stopping;
@@ -34,7 +35,7 @@ public final class EditorService extends Service {
         Notification n=new Notification.Builder(this,"editor").setSmallIcon(R.drawable.ic_pt_status).setContentTitle("PixelTouch editor").setContentText("Tap the floating circle to edit — Stop to close").setOngoing(true).addAction(android.R.drawable.ic_menu_close_clear_cancel,"Stop",stop).build();
         startForeground(41,n);
         wm=getSystemService(WindowManager.class);
-        if(view==null&&bubble==null)showBubble();
+        if(view==null&&bubble==null){showGuides();showBubble();}
         return START_NOT_STICKY;
     }
     private Rect bounds(){
@@ -57,7 +58,7 @@ public final class EditorService extends Service {
         if(stopping||view!=null)return;
         if(!Settings.canDrawOverlays(this)){stopping=true;stopSelf();return;}
         if(bubble!=null){int[] xy=new int[2];bubble.getLocationOnScreen(xy);anchorX=xy[0];anchorY=xy[1];safeRemove(bubble);bubble=null;bubbleParams=null;}
-        view=draft!=null?draft:new EditorView(this,true,this::collapse);draft=null;
+        removeGuides();view=draft!=null?draft:new EditorView(this,true,this::collapse);draft=null;view.prepareToEdit();
         view.setPanelAnchor(anchorX,anchorY);
         WindowManager.LayoutParams p=new WindowManager.LayoutParams(-1,-1,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,PixelFormat.TRANSLUCENT);
@@ -68,7 +69,24 @@ public final class EditorService extends Service {
         if(stopping||view==null||bubble!=null)return;
         if(!Settings.canDrawOverlays(this)){stopping=true;stopSelf();return;}
         anchorX=view.panelScreenX();anchorY=view.panelScreenY();
-        draft=view;view=null;safeRemove(draft);showBubble();
+        draft=view;view=null;safeRemove(draft);showGuides();showBubble();
+    }
+    private void removeGuides(){if(guides!=null){safeRemove(guides);guides=null;}}
+    private void showGuides(){
+        removeGuides();
+        if(stopping||!Settings.canDrawOverlays(this)||!LayoutStore.guidesVisible(this))return;
+        var snapshot=LayoutStore.loadSnapshot(this);if(snapshot.circles().isEmpty())return;
+        guides=new GuideView(this,snapshot.circles());
+        WindowManager.LayoutParams p=new WindowManager.LayoutParams(-1,-1,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE|WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,PixelFormat.TRANSLUCENT);
+        p.gravity=Gravity.TOP|Gravity.LEFT;
+        // Window opacity matters for Android 12+ touch pass-through, not just paint alpha.
+        p.alpha=.55f;
+        if(android.os.Build.VERSION.SDK_INT>=31){
+            android.hardware.input.InputManager im=getSystemService(android.hardware.input.InputManager.class);
+            if(im!=null)p.alpha=Math.min(.55f,Math.max(0f,im.getMaximumObscuringOpacityForTouch()-.05f));
+        }
+        try{wm.addView(guides,p);}catch(RuntimeException e){safeRemove(guides);guides=null;android.util.Log.e("PixelTouch","Cannot draw passive guides",e);}
     }
     private void showBubble(){
         if(stopping||view!=null||bubble!=null)return;
@@ -112,6 +130,6 @@ public final class EditorService extends Service {
     }
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);if(bubble!=null)bubble.post(this::updateBubblePosition);}
     private void safeRemove(View v){if(wm!=null&&v!=null)try{v.animate().cancel();wm.removeViewImmediate(v);}catch(IllegalArgumentException|IllegalStateException ignored){}}
-    public void onDestroy(){running=false;stopping=true;if(view!=null){safeRemove(view);view=null;}draft=null;if(bubble!=null){safeRemove(bubble);bubble=null;}bubbleParams=null;stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();}
+    public void onDestroy(){running=false;stopping=true;removeGuides();if(view!=null){safeRemove(view);view=null;}draft=null;if(bubble!=null){safeRemove(bubble);bubble=null;}bubbleParams=null;stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();}
     public IBinder onBind(Intent i){return null;}
 }

@@ -9,6 +9,8 @@ final class LayoutStore {
     record Circle(long id,float x,float y,float inner,float outer){}
     record Snapshot(long revision,List<Circle> circles){}
     private static SharedPreferences prefs(Context c){return c.getSharedPreferences("layout",0);}
+    static boolean guidesVisible(Context c){return prefs(c).getBoolean("guides_visible",true);}
+    static void setGuidesVisible(Context c,boolean visible){prefs(c).edit().putBoolean("guides_visible",visible).apply();}
     static synchronized Snapshot loadSnapshot(Context c){
         ArrayList<Circle> out=new ArrayList<>();HashSet<Long> ids=new HashSet<>();
         SharedPreferences p=prefs(c);
