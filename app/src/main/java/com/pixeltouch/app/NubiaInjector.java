@@ -36,7 +36,7 @@ final class NubiaInjector {
     synchronized void down(int px,int py) throws Exception {
         if(held||uncertain) throw new IllegalStateException("Vendor slot busy or uncertain; no second DOWN");
         x=px;y=py;held=true;
-        try {send(0,x,y);} catch(Exception e){uncertain=true;try{up();}catch(Exception release){e.addSuppressed(release);}throw e;}
+        try {send(0,x,y);} catch(Exception e){uncertain=true;throw e;}
     }
     synchronized boolean needsRelease(){return held||uncertain;}
     synchronized void up() throws Exception {

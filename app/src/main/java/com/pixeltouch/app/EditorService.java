@@ -7,10 +7,11 @@ import android.view.*;
 import android.widget.Button;
 import android.provider.Settings;
 public final class EditorService extends Service {
-    private WindowManager wm;private EditorView view;private Button bubble;
+    private WindowManager wm;private EditorView view;private Button bubble;private boolean stopping;
     private static final String STOP="com.pixeltouch.app.STOP_EDITOR";
     public int onStartCommand(Intent intent,int flags,int id){
-        if(intent!=null&&STOP.equals(intent.getAction())){stopSelf();return START_NOT_STICKY;}
+        if(stopping)return START_NOT_STICKY;
+        if(intent!=null&&STOP.equals(intent.getAction())){stopping=true;stopSelf();return START_NOT_STICKY;}
         if(!Settings.canDrawOverlays(this)){stopSelf();return START_NOT_STICKY;}
         NotificationManager nm=getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel("editor","PixelTouch editor",NotificationManager.IMPORTANCE_LOW));
@@ -22,7 +23,8 @@ public final class EditorService extends Service {
         return START_NOT_STICKY;
     }
     private void openEditor(){
-        if(!Settings.canDrawOverlays(this)){stopSelf();return;}
+        if(stopping||view!=null)return;
+        if(!Settings.canDrawOverlays(this)){stopping=true;stopSelf();return;}
         if(bubble!=null){safeRemove(bubble);bubble=null;}
         view=new EditorView(this,true,this::collapse);
         WindowManager.LayoutParams p=new WindowManager.LayoutParams(-1,-1,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -31,7 +33,8 @@ public final class EditorService extends Service {
         try{wm.addView(view,p);}catch(RuntimeException e){view=null;stopSelf();}
     }
     private void collapse(){
-        if(!Settings.canDrawOverlays(this)){stopSelf();return;}
+        if(stopping||view==null||bubble!=null)return;
+        if(!Settings.canDrawOverlays(this)){stopping=true;stopSelf();return;}
         if(view!=null){safeRemove(view);view=null;}
         bubble=new Button(this);bubble.setText("PT • Edit");bubble.setAllCaps(false);bubble.setOnClickListener(v->openEditor());
         WindowManager.LayoutParams p=new WindowManager.LayoutParams(-2,-2,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -40,6 +43,6 @@ public final class EditorService extends Service {
         try{wm.addView(bubble,p);}catch(RuntimeException e){bubble=null;stopSelf();}
     }
     private void safeRemove(View v){if(wm!=null&&v!=null)try{wm.removeViewImmediate(v);}catch(IllegalArgumentException|IllegalStateException ignored){}}
-    public void onDestroy(){if(view!=null){safeRemove(view);view=null;}if(bubble!=null){safeRemove(bubble);bubble=null;}stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();}
+    public void onDestroy(){stopping=true;if(view!=null){safeRemove(view);view=null;}if(bubble!=null){safeRemove(bubble);bubble=null;}stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();}
     public IBinder onBind(Intent i){return null;}
 }

@@ -64,4 +64,29 @@ public class TouchEngineTest {
         var route=e.down(1,4,5);assertSame(route,e.down(1,99,99));assertSame(route,e.move(1,4,5));
         assertSame(route,e.move(1,Float.NaN,5));assertNotNull(e.up(1,4,5));assertNull(e.up(1,4,5));
     }
+    @Test public void randomOverlappingEventsAndMissingIds(){
+        var r=new java.util.Random(83421);var e=new TouchEngine();
+        boolean[] active=new boolean[32];int count=0;
+        for(int i=0;i<500000;i++){
+            int p=r.nextInt(32);
+            switch(r.nextInt(6)){
+                case 0: case 1: e.down(p,10,20);if(!active[p]){active[p]=true;count++;}break;
+                case 2: e.up(p,20,30);if(active[p]){active[p]=false;count--;}break;
+                case 3: int mask=r.nextInt();e.reconcile(mask);for(int k=0;k<32;k++)if(active[k]&&(mask&(1<<k))==0){active[k]=false;count--;}break;
+                case 4: e.move(p,50,70);break;
+                default: e.clear();java.util.Arrays.fill(active,false);count=0;
+            }
+            assertEquals(count,e.activeCount());
+        }
+    }
+    @Test public void concurrentPublishAndIndependentPointers() throws Exception {
+        var e=new TouchEngine();var pool=java.util.concurrent.Executors.newFixedThreadPool(9);
+        try{
+            var tasks=new java.util.ArrayList<java.util.concurrent.Future<?>>();
+            for(int p=0;p<8;p++){final int id=p;tasks.add(pool.submit(()->{for(int i=0;i<10000;i++){assertNotNull(e.down(id,10,20));assertNotNull(e.move(id,30,40));assertNotNull(e.up(id,40,50));}}));}
+            tasks.add(pool.submit(()->{for(int i=0;i<10000;i++)e.publish(List.of(new TouchEngine.Target(1,i,20,5,50)));}));
+            for(var task:tasks)task.get(20,java.util.concurrent.TimeUnit.SECONDS);
+            assertEquals(0,e.activeCount());
+        }finally{pool.shutdownNow();}
+    }
 }
