@@ -13,6 +13,8 @@ final class EditorView extends android.widget.FrameLayout {
     private final SeekBar inner,outer;
     private final TextView innerValue,outerValue;
     private final LinearLayout panel;
+    private int anchorX,anchorY;
+    private boolean anchorReady;
     private long samples,totalNs,maxNs;
     private boolean dirty;
     private long revision,lastStatsMs,discardDeadline;
@@ -26,38 +28,73 @@ final class EditorView extends android.widget.FrameLayout {
         super(c);this.overlay=overlay;var snapshot=LayoutStore.loadSnapshot(c);revision=snapshot.revision();circles=new ArrayList<>(snapshot.circles());
         status=Ui.label(c,"",Ui.MUTED,10,false);status.setSingleLine(true);status.setEllipsize(android.text.TextUtils.TruncateAt.END);
         canvas=new CanvasView(c);addView(canvas,new LayoutParams(-1,-1));
-        panel=new LinearLayout(c);panel.setOrientation(LinearLayout.VERTICAL);panel.setBackground(Ui.card(c,0xf2141e2c,Ui.BORDER,15));panel.setPadding(dp(7),dp(5),dp(7),dp(5));
+        panel=new LinearLayout(c);panel.setOrientation(LinearLayout.VERTICAL);panel.setBackground(Ui.card(c,0xf2141e2c,Ui.BORDER,15));panel.setPadding(dp(5),dp(3),dp(5),dp(4));
         LinearLayout header=new LinearLayout(c);header.setGravity(Gravity.CENTER_VERTICAL);
-        TextView heading=Ui.label(c,overlay?"PIXELTOUCH  /  FLOATING EDITOR":"LAYOUT  /  CONTROL EDITOR",Ui.TEXT,12,true);
-        header.addView(heading,new LinearLayout.LayoutParams(0,-2,1));TextView legend=Ui.label(c,"● Target   ◌ Range",Ui.CYAN,10,false);header.addView(legend);panel.addView(header);
+        Button minimize=new Button(c);minimize.setText("−");Ui.button(minimize,Ui.RED,false);minimize.setTextSize(21);
+        minimize.setContentDescription("Minimize floating editor");minimize.setOnClickListener(q->{save();close.run();});
+        header.addView(minimize,new LinearLayout.LayoutParams(dp(32),dp(32)));
+        TextView heading=Ui.label(c,"  PIXELTOUCH   ⋮⋮",Ui.TEXT,11,true);heading.setGravity(Gravity.CENTER_VERTICAL);
+        heading.setContentDescription("Drag to move editor");
+        header.addView(heading,new LinearLayout.LayoutParams(0,dp(32),1));panel.addView(header);
+        attachPanelDrag(heading);
         LinearLayout row=new LinearLayout(c);
         addButton(row,"+ Add",()->{if(!editing||!canAdd())return; cancelDrag();circles.add(new LayoutStore.Circle(System.nanoTime(),.5f,.5f,.04f,.12f));selected=circles.size()-1;dirty=true;discardDeadline=0;refresh();});
         addButton(row,"Delete",()->{if(editing&&validSelection()){cancelDrag();circles.remove(selected);selected=-1;dirty=true;refresh();}});
         addButton(row,"Save",()->{if(save())status.setText("Saved");});
-        addButton(row,"Show / hide",()->{visible=!visible;canvas.stopRadiusAnimation();canvas.invalidate();});
-        addButton(row,"Edit / test",()->{editing=!editing;resetTouches();refresh();});
-        if(overlay)addButton(row,"Minimize",()->{if(save())close.run();});
+        addButton(row,"Hide/show",()->{visible=!visible;canvas.stopRadiusAnimation();canvas.invalidate();});
         addToolbar(panel,row);
         LinearLayout tools=new LinearLayout(c);
+        addButton(tools,"Edit/test",()->{editing=!editing;resetTouches();refresh();});
         addButton(tools,"Copy",()->{if(editing&&validSelection()&&canAdd()){cancelDrag();var t=circles.get(selected);circles.add(new LayoutStore.Circle(System.nanoTime(),Math.min(.98f,t.x()+.035f),Math.min(.98f,t.y()+.035f),t.inner(),t.outer()));selected=circles.size()-1;dirty=true;refresh();}});
         addButton(tools,"◀",()->nudge(-1,0));addButton(tools,"▶",()->nudge(1,0));
         addButton(tools,"▲",()->nudge(0,-1));addButton(tools,"▼",()->nudge(0,1));
         addButton(tools,"Reload",()->{if(!dirty){reloadLatest();return;}long now=android.os.SystemClock.uptimeMillis();if(now>discardDeadline){discardDeadline=now+3000;status.setText("Tap Reload again within 3 seconds to discard unsaved edits");return;}dirty=false;discardDeadline=0;replaceFromStore();});
-        addButton(tools,"Panel",()->{LayoutParams lp=(LayoutParams)panel.getLayoutParams();lp.gravity=lp.gravity==Gravity.BOTTOM?Gravity.TOP:Gravity.BOTTOM;panel.setLayoutParams(lp);});
         addToolbar(panel,tools);
         panel.addView(status);
         innerValue=Ui.label(c,"—",Ui.MINT,11,true);outerValue=Ui.label(c,"—",Ui.CYAN,11,true);
         inner=bar(c,panel,"Button radius",true);outer=bar(c,panel,"Correction radius",false);
-        LayoutParams p=new LayoutParams(-1,-2,Gravity.BOTTOM);p.setMargins(dp(8),dp(5),dp(8),dp(5));addView(panel,p);
+        LayoutParams p=new LayoutParams(dp(288),-2,Gravity.TOP|Gravity.LEFT);addView(panel,p);
+        panel.addOnLayoutChangeListener((q,l,t,r,b,ol,ot,or,ob)->clampPanel());
         refresh();
+    }
+    void setPanelAnchor(int screenX,int screenY){anchorX=screenX;anchorY=screenY;anchorReady=true;clampPanel();}
+    int panelScreenX(){int[] p=new int[2];panel.getLocationOnScreen(p);return p[0];}
+    int panelScreenY(){int[] p=new int[2];panel.getLocationOnScreen(p);return p[1];}
+    private void clampPanel(){
+        if(panel==null||getWidth()<=0||getHeight()<=0)return;
+        int width=Math.min(dp(288),getWidth());
+        if(panel.getLayoutParams().width!=width){panel.getLayoutParams().width=width;panel.requestLayout();}
+        if(panel.getWidth()==0||panel.getHeight()==0)return;
+        int[] origin=new int[2];getLocationOnScreen(origin);
+        int x=anchorReady?anchorX-origin[0]:dp(8),y=anchorReady?anchorY-origin[1]:dp(8);
+        x=Math.max(0,Math.min(Math.max(0,getWidth()-width),x));
+        y=Math.max(0,Math.min(Math.max(0,getHeight()-panel.getHeight()),y));
+        panel.setTranslationX(x);panel.setTranslationY(y);anchorX=x+origin[0];anchorY=y+origin[1];anchorReady=true;
+    }
+    @Override protected void onSizeChanged(int w,int h,int ow,int oh){super.onSizeChanged(w,h,ow,oh);clampPanel();}
+    private void attachPanelDrag(View handle){
+        handle.setOnTouchListener(new View.OnTouchListener(){
+            private float downX,downY;private int startX,startY,pointer=-1;
+            public boolean onTouch(View q,MotionEvent event){
+                switch(event.getActionMasked()){
+                    case MotionEvent.ACTION_DOWN:
+                        panel.animate().cancel();panel.setAlpha(1);panel.setScaleX(1);panel.setScaleY(1);
+                        pointer=event.getPointerId(0);downX=event.getRawX();downY=event.getRawY();startX=panelScreenX();startY=panelScreenY();return true;
+                    case MotionEvent.ACTION_MOVE:
+                        if(pointer==event.getPointerId(0)&&event.getPointerCount()==1)setPanelAnchor(startX+Math.round(event.getRawX()-downX),startY+Math.round(event.getRawY()-downY));return true;
+                    case MotionEvent.ACTION_POINTER_DOWN:case MotionEvent.ACTION_POINTER_UP:case MotionEvent.ACTION_CANCEL:case MotionEvent.ACTION_UP:pointer=-1;return true;
+                    default:return true;
+                }
+            }
+        });
     }
     private void addToolbar(LinearLayout parent,LinearLayout row){HorizontalScrollView scroll=new HorizontalScrollView(getContext());scroll.setFillViewport(true);scroll.setHorizontalScrollBarEnabled(true);scroll.addView(row,new HorizontalScrollView.LayoutParams(-2,-2));parent.addView(scroll,new LinearLayout.LayoutParams(-1,-2));}
     private void addButton(LinearLayout row,String text,Runnable action){
-        Button b=new Button(getContext());b.setText(text);Ui.button(b,text.equals("Delete")?Ui.RED:text.equals("Save")?Ui.MINT:Ui.TEXT,text.equals("Save"));b.setOnClickListener(v->action.run());LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(text.length()>7?88:64),dp(36),1);lp.setMargins(dp(2),dp(2),dp(2),dp(2));row.addView(b,lp);
+        Button b=new Button(getContext());b.setText(text);Ui.button(b,text.equals("Delete")?Ui.RED:text.equals("Save")?Ui.MINT:Ui.TEXT,text.equals("Save"));b.setOnClickListener(v->action.run());LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(text.length()>7?76:50),dp(30),1);lp.setMargins(dp(2),dp(2),dp(2),dp(2));row.addView(b,lp);
     }
     private SeekBar bar(Context c,LinearLayout panel,String name,boolean isInner){
-        LinearLayout r=new LinearLayout(c);r.setGravity(Gravity.CENTER_VERTICAL);TextView label=Ui.label(c,name,isInner?Ui.MINT:Ui.CYAN,11,true);r.addView(label,new LinearLayout.LayoutParams(dp(102),-2));
-        SeekBar s=new SeekBar(c);s.setMax(499);android.content.res.ColorStateList tint=android.content.res.ColorStateList.valueOf(isInner?Ui.MINT:Ui.CYAN);s.setProgressTintList(tint);s.setThumbTintList(tint);s.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(Ui.BORDER));r.addView(s,new LinearLayout.LayoutParams(0,dp(29),1));r.addView(isInner?innerValue:outerValue,new LinearLayout.LayoutParams(dp(65),-2));panel.addView(r);
+        LinearLayout r=new LinearLayout(c);r.setGravity(Gravity.CENTER_VERTICAL);TextView label=Ui.label(c,name,isInner?Ui.MINT:Ui.CYAN,11,true);r.addView(label,new LinearLayout.LayoutParams(dp(85),-2));
+        SeekBar s=new SeekBar(c);s.setMax(499);android.content.res.ColorStateList tint=android.content.res.ColorStateList.valueOf(isInner?Ui.MINT:Ui.CYAN);s.setProgressTintList(tint);s.setThumbTintList(tint);s.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(Ui.BORDER));r.addView(s,new LinearLayout.LayoutParams(0,dp(25),1));r.addView(isInner?innerValue:outerValue,new LinearLayout.LayoutParams(dp(46),-2));panel.addView(r);
         s.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
             private Long trackingId;
             public void onStartTrackingTouch(SeekBar b){trackingId=validSelection()?circles.get(selected).id():null;}

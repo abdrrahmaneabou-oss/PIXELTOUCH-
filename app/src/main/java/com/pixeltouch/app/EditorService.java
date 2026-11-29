@@ -1,15 +1,28 @@
 package com.pixeltouch.app;
 import android.app.*;
 import android.content.Intent;
-import android.os.IBinder;
+import android.content.res.Configuration;
 import android.graphics.PixelFormat;
+import android.graphics.Rect;
+import android.graphics.Point;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.content.res.ColorStateList;
+import android.os.IBinder;
 import android.view.*;
 import android.widget.Button;
 import android.provider.Settings;
+
 public final class EditorService extends Service {
     static volatile boolean running;
-    private WindowManager wm;private EditorView view;private Button bubble;private boolean stopping;
+    private WindowManager wm;
+    private EditorView view,draft;
+    private Button bubble;
+    private WindowManager.LayoutParams bubbleParams;
+    private boolean stopping;
+    private int anchorX=-1,anchorY=-1;
     private static final String STOP="com.pixeltouch.app.STOP_EDITOR";
+    private int dp(int n){return Ui.dp(this,n);}
     public int onStartCommand(Intent intent,int flags,int id){
         if(stopping)return START_NOT_STICKY;
         if(intent!=null&&STOP.equals(intent.getAction())){stopping=true;stopSelf();return START_NOT_STICKY;}
@@ -17,17 +30,34 @@ public final class EditorService extends Service {
         NotificationManager nm=getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel("editor","PixelTouch editor",NotificationManager.IMPORTANCE_LOW));
         PendingIntent stop=PendingIntent.getService(this,0,new Intent(this,EditorService.class).setAction(STOP),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
-        Notification n=new Notification.Builder(this,"editor").setSmallIcon(R.drawable.ic_pt_status).setContentTitle("PixelTouch editor").setContentText("Local editing only — tap Stop to close").setOngoing(true).addAction(android.R.drawable.ic_menu_close_clear_cancel,"Stop",stop).build();
+        Notification n=new Notification.Builder(this,"editor").setSmallIcon(R.drawable.ic_pt_status).setContentTitle("PixelTouch editor").setContentText("Tap the floating circle to edit — Stop to close").setOngoing(true).addAction(android.R.drawable.ic_menu_close_clear_cancel,"Stop",stop).build();
         startForeground(41,n);
         wm=getSystemService(WindowManager.class);
         if(view==null&&bubble==null)showBubble();
         return START_NOT_STICKY;
     }
+    private Rect bounds(){
+        if(android.os.Build.VERSION.SDK_INT>=30){
+            WindowMetrics m=wm.getCurrentWindowMetrics();
+            Rect r=new Rect(m.getBounds());
+            android.graphics.Insets i=m.getWindowInsets().getInsetsIgnoringVisibility(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+            return new Rect(r.left+i.left,r.top+i.top,r.right-i.right,r.bottom-i.bottom);
+        }
+        Point p=new Point();wm.getDefaultDisplay().getSize(p);return new Rect(0,0,p.x,p.y);
+    }
+    private void clampBubble(){
+        Rect b=bounds();int size=dp(46);
+        if(anchorX<0||anchorY<0){anchorX=b.right-size-dp(8);anchorY=b.top+dp(8);}
+        anchorX=Math.max(b.left,Math.min(Math.max(b.left,b.right-size),anchorX));
+        anchorY=Math.max(b.top,Math.min(Math.max(b.top,b.bottom-size),anchorY));
+        if(bubbleParams!=null){bubbleParams.x=anchorX;bubbleParams.y=anchorY;}
+    }
     private void openEditor(){
         if(stopping||view!=null)return;
         if(!Settings.canDrawOverlays(this)){stopping=true;stopSelf();return;}
-        if(bubble!=null){safeRemove(bubble);bubble=null;}
-        view=new EditorView(this,true,this::collapse);
+        if(bubble!=null){int[] xy=new int[2];bubble.getLocationOnScreen(xy);anchorX=xy[0];anchorY=xy[1];safeRemove(bubble);bubble=null;bubbleParams=null;}
+        view=draft!=null?draft:new EditorView(this,true,this::collapse);draft=null;
+        view.setPanelAnchor(anchorX,anchorY);
         WindowManager.LayoutParams p=new WindowManager.LayoutParams(-1,-1,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,PixelFormat.TRANSLUCENT);
         p.gravity=Gravity.TOP|Gravity.LEFT;
@@ -36,18 +66,51 @@ public final class EditorService extends Service {
     private void collapse(){
         if(stopping||view==null||bubble!=null)return;
         if(!Settings.canDrawOverlays(this)){stopping=true;stopSelf();return;}
-        if(view!=null){safeRemove(view);view=null;}
-        showBubble();
+        anchorX=view.panelScreenX();anchorY=view.panelScreenY();
+        draft=view;view=null;safeRemove(draft);showBubble();
     }
     private void showBubble(){
         if(stopping||view!=null||bubble!=null)return;
-        bubble=new Button(this);bubble.setText("◉  PT");Ui.button(bubble,Ui.CYAN,false);bubble.setContentDescription("Open PixelTouch editor");bubble.setOnClickListener(v->openEditor());
-        WindowManager.LayoutParams p=new WindowManager.LayoutParams(Ui.dp(this,74),Ui.dp(this,42),WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,PixelFormat.TRANSLUCENT);
-        p.gravity=Gravity.TOP|Gravity.RIGHT;p.x=Ui.dp(this,12);p.y=Ui.dp(this,12);
-        try{wm.addView(bubble,p);running=true;Ui.enter(bubble,.85f);}catch(RuntimeException e){safeRemove(bubble);bubble=null;stopSelf();}
+        bubble=new Button(this);bubble.setText("◉");Ui.button(bubble,Ui.CYAN,false);bubble.setTextSize(24);
+        GradientDrawable face=new GradientDrawable();face.setShape(GradientDrawable.OVAL);face.setColor(Ui.SURFACE);face.setStroke(dp(1),Ui.CYAN);
+        GradientDrawable mask=new GradientDrawable();mask.setShape(GradientDrawable.OVAL);mask.setColor(0xffffffff);
+        bubble.setBackground(new RippleDrawable(ColorStateList.valueOf(0x44ffffff),face,mask));
+        bubble.setContentDescription("Open PixelTouch editor; drag to move");bubble.setOnClickListener(v->openEditor());
+        bubbleParams=new WindowManager.LayoutParams(dp(46),dp(46),WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL|WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,PixelFormat.TRANSLUCENT);
+        bubbleParams.gravity=Gravity.TOP|Gravity.LEFT;clampBubble();
+        bubble.setOnTouchListener(new View.OnTouchListener(){
+            float downX,downY;int startX,startY;int pointer=-1;boolean dragged,cancelled;
+            final int slop=ViewConfiguration.get(EditorService.this).getScaledTouchSlop();
+            public boolean onTouch(View v,MotionEvent e){
+                if(v!=bubble||stopping)return true;
+                switch(e.getActionMasked()){
+                    case MotionEvent.ACTION_DOWN:
+                        v.animate().cancel();v.setAlpha(1);v.setScaleX(1);v.setScaleY(1);
+                        downX=e.getRawX();downY=e.getRawY();startX=anchorX;startY=anchorY;pointer=e.getPointerId(0);dragged=false;cancelled=false;return true;
+                    case MotionEvent.ACTION_MOVE:
+                        if(cancelled||pointer!=e.getPointerId(0)||e.getPointerCount()!=1)return true;
+                        float dx=e.getRawX()-downX,dy=e.getRawY()-downY;
+                        if(!dragged&&dx*dx+dy*dy>slop*slop)dragged=true;
+                        if(dragged){anchorX=startX+Math.round(dx);anchorY=startY+Math.round(dy);updateBubblePosition();}
+                        return true;
+                    case MotionEvent.ACTION_UP:
+                        boolean click=!dragged&&!cancelled&&pointer==e.getPointerId(0);pointer=-1;
+                        if(click)v.performClick();return true;
+                    case MotionEvent.ACTION_POINTER_DOWN:case MotionEvent.ACTION_POINTER_UP:case MotionEvent.ACTION_CANCEL:
+                        cancelled=true;pointer=-1;return true;
+                    default:return true;
+                }
+            }
+        });
+        try{wm.addView(bubble,bubbleParams);running=true;Ui.enter(bubble,.85f);}catch(RuntimeException e){safeRemove(bubble);bubble=null;bubbleParams=null;stopSelf();}
     }
+    private void updateBubblePosition(){
+        if(bubble==null||bubbleParams==null||stopping)return;
+        clampBubble();try{wm.updateViewLayout(bubble,bubbleParams);}catch(RuntimeException e){stopSelf();}
+    }
+    @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);if(bubble!=null)bubble.post(this::updateBubblePosition);}
     private void safeRemove(View v){if(wm!=null&&v!=null)try{v.animate().cancel();wm.removeViewImmediate(v);}catch(IllegalArgumentException|IllegalStateException ignored){}}
-    public void onDestroy(){running=false;stopping=true;if(view!=null){safeRemove(view);view=null;}if(bubble!=null){safeRemove(bubble);bubble=null;}stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();}
+    public void onDestroy(){running=false;stopping=true;if(view!=null){safeRemove(view);view=null;}draft=null;if(bubble!=null){safeRemove(bubble);bubble=null;}bubbleParams=null;stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();}
     public IBinder onBind(Intent i){return null;}
 }

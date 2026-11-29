@@ -30,7 +30,7 @@ public final class MainActivity extends Activity {
         LinearLayout brand=card(root);LinearLayout identity=new LinearLayout(this);identity.setGravity(Gravity.CENTER_VERTICAL);
         ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.ic_pixeltouch);identity.addView(logo,new LinearLayout.LayoutParams(dp(56),dp(56)));
         LinearLayout names=new LinearLayout(this);names.setOrientation(LinearLayout.VERTICAL);names.setPadding(dp(12),0,0,0);
-        names.addView(Ui.label(this,"PIXELTOUCH",Ui.TEXT,22,true));names.addView(Ui.label(this,"0.6  /  LOCAL PREVIEW",Ui.MUTED,12,false));identity.addView(names);brand.addView(identity);
+        names.addView(Ui.label(this,"PIXELTOUCH",Ui.TEXT,22,true));names.addView(Ui.label(this,"0.7  /  LOCAL PREVIEW",Ui.MUTED,12,false));identity.addView(names);brand.addView(identity);
         LinearLayout connection=card(root);connection.addView(Ui.label(this,"SHIZUKU",Ui.MUTED,12,true));
         status=Ui.label(this,"Checking…",Ui.MUTED,16,true);connection.addView(status);
         button(connection,"Connect / refresh",Ui.CYAN,false,()->{try{if(Shizuku.pingBinder()&&Shizuku.checkSelfPermission()!=0)Shizuku.requestPermission(10);else update();}catch(RuntimeException e){update();}});
@@ -43,7 +43,7 @@ public final class MainActivity extends Activity {
             catch(RuntimeException e){windowStatus.setText("Cannot start floating window");}
         });
         button(floating,"STOP FLOATING WINDOW",Ui.RED,false,()->{stopService(new Intent(this,EditorService.class));windowStatus.setText("Stopping…");windowStatus.postDelayed(this::update,300);});
-        TextView hint=Ui.label(this,"Open your game, then tap the floating PT button to add, move, resize, save or hide your circles. Minimize returns to the small PT button.",Ui.MUTED,13,false);hint.setPadding(0,dp(10),0,0);floating.addView(hint);
+        TextView hint=Ui.label(this,"Open your game, then tap the floating PT button to add, move, resize, save or hide your circles. Drag the title to move the panel; red − minimizes it to a draggable circle.",Ui.MUTED,13,false);hint.setPadding(0,dp(10),0,0);floating.addView(hint);
         TextView limit=Ui.label(this,"Local editing and testing only. Live game correction is not enabled in this version.",Ui.MUTED,12,false);limit.setPadding(0,dp(8),0,0);floating.addView(limit);
         setContentView(scroll);Shizuku.addRequestPermissionResultListener(listener);Shizuku.addBinderReceivedListenerSticky(received);Shizuku.addBinderDeadListener(dead);update();
     }

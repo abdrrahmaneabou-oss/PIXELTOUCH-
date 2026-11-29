@@ -25,3 +25,6 @@ Dark native theme; adaptive concentric-target launcher icon and monochrome notif
 
 ## 0.6-alpha
 Main screen is a scrollable status dashboard in portrait and landscape, with explicit start/stop floating window controls. Starting shows the compact PT overlay first; tapping PT opens the entire circle editor, including local test mode. Toolbar rows scroll horizontally on narrow screens. No live correction in games yet. Orientation uses the user's system rotation preference.
+
+## 0.7-alpha
+Compact 288dp movable editor panel with left red minus always visible, title drag handle and 46dp circular floating button. Tapping the circle opens the editor; dragging it never opens it. Minimize removes the full-screen editor window and retains an in-memory draft so a save conflict cannot trap the user. Reopen restores draft at the current bubble location; panel and bubble are clamped to display bounds. Toolbar overflow scrolls horizontally. Local editor only; no live interception. Position retained during service lifetime, not persisted across restarts.
