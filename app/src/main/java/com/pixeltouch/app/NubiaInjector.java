@@ -2,44 +2,52 @@ package com.pixeltouch.app;
 
 import android.os.IBinder;
 import android.os.Parcel;
-import rikka.shizuku.Shizuku;
-import rikka.shizuku.ShizukuBinderWrapper;
-import rikka.shizuku.SystemServiceHelper;
+import java.lang.reflect.Method;
 
-/** Experimental vendor path verified against the uploaded PixelTrigger DEX.
- * Fixed vendor slot: deliberately does not claim multi-pointer support.
- * No shoulder event listeners, key mappings, or coordinate transforms.
+/** Runs only inside Shizuku's shell UserService. Based on the actual
+ * DirectBinderInjector and ReflectionInjector in PixelTrigger classes4.dex.
+ * One vendor slot; never switch backend during an uncertain hold.
  */
 final class NubiaInjector {
     private final IBinder input;
-    private boolean held;
-    private boolean uncertain;
+    private final Object manager;
+    private final Method reflection;
+    private boolean held,uncertain;
     private int x,y;
     NubiaInjector() throws Exception {
-        if(!Shizuku.pingBinder() || Shizuku.checkSelfPermission()!=0)
-            throw new IllegalStateException("Shizuku permission required");
-        if(Shizuku.getUid()!=2000) throw new IllegalStateException("ADB shell mode required");
-        IBinder raw=SystemServiceHelper.getSystemService("input");
-        if(raw==null || !"android.hardware.input.IInputManager".equals(raw.getInterfaceDescriptor()))
-            throw new IllegalStateException("Input binder unavailable");
-        input=new ShizukuBinderWrapper(raw);
+        if(android.os.Process.myUid()!=2000)throw new IllegalStateException("Expected shell UID 2000");
+        IBinder b=null;Object m=null;Method method=null;
+        try{
+            Class<?> sm=Class.forName("android.os.ServiceManager");
+            Method get=sm.getDeclaredMethod("getService",String.class);get.setAccessible(true);
+            IBinder candidate=(IBinder)get.invoke(null,"input");
+            if(candidate!=null&&"android.hardware.input.IInputManager".equals(candidate.getInterfaceDescriptor()))b=candidate;
+        }catch(Exception ignored){}
+        if(b==null){
+            Class<?> im=Class.forName("android.hardware.input.InputManager");
+            Method instance=im.getDeclaredMethod("getInstance");instance.setAccessible(true);m=instance.invoke(null);
+            method=im.getDeclaredMethod("virtualTouchEvent",int.class,int.class,int.class,int.class,int.class,int.class);method.setAccessible(true);
+            if(m==null)throw new IllegalStateException("Nubia InputManager unavailable");
+        }
+        input=b;manager=m;reflection=method;
     }
+    String kind(){return input!=null?"DirectBinderInjector":"ReflectionInjector";}
     private void send(int action,int x,int y) throws Exception {
+        if(input==null){reflection.invoke(manager,-4,action,1,-2,x,y);return;}
         Parcel p=Parcel.obtain(),r=Parcel.obtain();
-        try {
+        try{
             p.writeInterfaceToken("android.hardware.input.IInputManager");
             p.writeInt(-4);p.writeInt(action);p.writeInt(1);p.writeInt(-2);p.writeInt(x);p.writeInt(y);
-            if(!input.transact(126,p,r,0))throw new IllegalStateException("Vendor transaction rejected");
+            if(!input.transact(126,p,r,0))throw new UnsupportedOperationException("IInputManager transaction 126 not handled");
             r.readException();
-        } finally {r.recycle();p.recycle();}
+        }finally{r.recycle();p.recycle();}
     }
-    synchronized void down(int px,int py) throws Exception {
-        if(held||uncertain) throw new IllegalStateException("Vendor slot busy or uncertain; no second DOWN");
+    synchronized void down(int px,int py)throws Exception{
+        if(held||uncertain)throw new IllegalStateException("Vendor slot busy or uncertain");
         x=px;y=py;held=true;
-        try {send(0,x,y);} catch(Exception e){uncertain=true;throw e;}
+        try{send(0,x,y);}catch(Exception e){uncertain=true;throw e;}
     }
-    synchronized boolean needsRelease(){return held||uncertain;}
-    synchronized void up() throws Exception {
+    synchronized void up()throws Exception{
         if(held||uncertain){try{send(2,x,y);held=false;uncertain=false;}catch(Exception e){uncertain=true;throw e;}}
     }
 }

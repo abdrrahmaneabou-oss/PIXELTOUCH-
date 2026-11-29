@@ -30,7 +30,7 @@ public final class MainActivity extends Activity {
         LinearLayout brand=card(root);LinearLayout identity=new LinearLayout(this);identity.setGravity(Gravity.CENTER_VERTICAL);
         ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.ic_pixeltouch);identity.addView(logo,new LinearLayout.LayoutParams(dp(56),dp(56)));
         LinearLayout names=new LinearLayout(this);names.setOrientation(LinearLayout.VERTICAL);names.setPadding(dp(12),0,0,0);
-        names.addView(Ui.label(this,"PIXELTOUCH",Ui.TEXT,22,true));names.addView(Ui.label(this,"0.8  /  GUIDE MODE",Ui.MUTED,12,false));identity.addView(names);brand.addView(identity);
+        names.addView(Ui.label(this,"PIXELTOUCH",Ui.TEXT,22,true));names.addView(Ui.label(this,"0.9  /  GUIDE MODE",Ui.MUTED,12,false));identity.addView(names);brand.addView(identity);
         LinearLayout connection=card(root);connection.addView(Ui.label(this,"SHIZUKU",Ui.MUTED,12,true));
         status=Ui.label(this,"Checking…",Ui.MUTED,16,true);connection.addView(status);
         button(connection,"Connect / refresh",Ui.CYAN,false,()->{try{if(Shizuku.pingBinder()&&Shizuku.checkSelfPermission()!=0)Shizuku.requestPermission(10);else update();}catch(RuntimeException e){update();}});
