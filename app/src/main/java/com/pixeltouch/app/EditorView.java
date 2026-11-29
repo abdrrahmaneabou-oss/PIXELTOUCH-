@@ -16,7 +16,7 @@ final class EditorView extends android.widget.FrameLayout {
     private int anchorX,anchorY;
     private boolean anchorReady;
     private long samples,totalNs,maxNs;
-    private boolean dirty;
+    private boolean dirty,runOnClose;
     private long revision,lastStatsMs,discardDeadline;
     private long gestureTime=-1;
     private boolean publishPending;
@@ -31,7 +31,7 @@ final class EditorView extends android.widget.FrameLayout {
         panel=new LinearLayout(c);panel.setOrientation(LinearLayout.VERTICAL);panel.setBackground(Ui.card(c,0xf2141e2c,Ui.BORDER,15));panel.setPadding(dp(5),dp(3),dp(5),dp(4));
         LinearLayout header=new LinearLayout(c);header.setGravity(Gravity.CENTER_VERTICAL);
         Button minimize=new Button(c);minimize.setText("−");Ui.button(minimize,Ui.RED,false);minimize.setTextSize(21);
-        minimize.setContentDescription("Minimize floating editor");minimize.setOnClickListener(q->{save();close.run();});
+        minimize.setContentDescription("Minimize floating editor");minimize.setOnClickListener(q->{runOnClose=save();close.run();});
         header.addView(minimize,new LinearLayout.LayoutParams(dp(32),dp(32)));
         TextView heading=Ui.label(c,"  PIXELTOUCH   ⋮⋮",Ui.TEXT,11,true);heading.setGravity(Gravity.CENTER_VERTICAL);
         heading.setContentDescription("Drag to move editor");
@@ -40,7 +40,7 @@ final class EditorView extends android.widget.FrameLayout {
         LinearLayout row=new LinearLayout(c);
         addButton(row,"+ Add",()->{if(!editing||!canAdd())return; cancelDrag();circles.add(new LayoutStore.Circle(System.nanoTime(),.5f,.5f,.04f,.12f));selected=circles.size()-1;dirty=true;discardDeadline=0;refresh();});
         addButton(row,"Delete",()->{if(editing&&validSelection()){cancelDrag();circles.remove(selected);selected=-1;dirty=true;refresh();}});
-        addButton(row,"Save",()->{if(save()){publish();resetTouches();close.run();}});
+        addButton(row,"Save",()->{if(save()){publish();resetTouches();runOnClose=true;close.run();}});
         addButton(row,visible?"Hide":"Show",()->{});Button visibility=(Button)row.getChildAt(row.getChildCount()-1);
         visibility.setOnClickListener(q->{visible=!visible;LayoutStore.setGuidesVisible(c,visible);visibility.setText(visible?"Hide":"Show");canvas.stopRadiusAnimation();canvas.invalidate();});
         addToolbar(panel,row);
@@ -116,7 +116,8 @@ final class EditorView extends android.widget.FrameLayout {
     void reloadLatest(){if(!dirty)replaceFromStore();}
     private void replaceFromStore(){var s=LayoutStore.loadSnapshot(getContext());resetTouches();circles.clear();circles.addAll(s.circles());revision=s.revision();selected=-1;refresh();}
     boolean prepareForOverlay(){return save();}
-    void prepareToEdit(){editing=true;resetTouches();refresh();}
+    boolean savedForRun(){return runOnClose;}
+    void prepareToEdit(){runOnClose=false;editing=true;resetTouches();refresh();}
     private void schedulePublish(){if(!publishPending){publishPending=true;postOnAnimation(publishTask);}}
     void resetTouches(){engine.clear();canvas.marks.clear();gestureTime=-1;cancelDrag();canvas.invalidate();}
     private void nudge(int dx,int dy){if(!editing||!validSelection()||canvas.getWidth()==0||canvas.getHeight()==0)return;var t=circles.get(selected);circles.set(selected,new LayoutStore.Circle(t.id(),Math.max(0,Math.min(1,t.x()+dx/(float)canvas.getWidth())),Math.max(0,Math.min(1,t.y()+dy/(float)canvas.getHeight())),t.inner(),t.outer()));dirty=true;publish();canvas.invalidate();}

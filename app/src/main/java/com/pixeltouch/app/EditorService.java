@@ -18,6 +18,10 @@ public final class EditorService extends Service {
     private WindowManager wm;
     private EditorView view,draft;
     private GuideView guides;
+    private CorrectionView correction;
+    private CorrectionSession session;
+    private boolean correctionRequested;
+    private long sessionGeneration;
     private Button bubble;
     private WindowManager.LayoutParams bubbleParams;
     private boolean stopping;
@@ -58,7 +62,7 @@ public final class EditorService extends Service {
         if(stopping||view!=null)return;
         if(!Settings.canDrawOverlays(this)){stopping=true;stopSelf();return;}
         if(bubble!=null){int[] xy=new int[2];bubble.getLocationOnScreen(xy);anchorX=xy[0];anchorY=xy[1];safeRemove(bubble);bubble=null;bubbleParams=null;}
-        removeGuides();view=draft!=null?draft:new EditorView(this,true,this::collapse);draft=null;view.prepareToEdit();
+        stopCorrection();removeGuides();view=draft!=null?draft:new EditorView(this,true,this::collapse);draft=null;view.prepareToEdit();
         view.setPanelAnchor(anchorX,anchorY);
         WindowManager.LayoutParams p=new WindowManager.LayoutParams(-1,-1,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,PixelFormat.TRANSLUCENT);
@@ -69,8 +73,43 @@ public final class EditorService extends Service {
         if(stopping||view==null||bubble!=null)return;
         if(!Settings.canDrawOverlays(this)){stopping=true;stopSelf();return;}
         anchorX=view.panelScreenX();anchorY=view.panelScreenY();
-        draft=view;view=null;safeRemove(draft);showGuides();showBubble();
+        correctionRequested=draft==null&&view.savedForRun();
+        draft=view;view=null;safeRemove(draft);showGuides();showBubble();if(correctionRequested)startCorrection();
     }
+    private void stopCorrection(){
+        sessionGeneration++;if(correction!=null){safeRemove(correction);correction=null;}
+        if(session!=null){session.close();session=null;}
+    }
+    private void startCorrection(){
+        if(android.os.Build.VERSION.SDK_INT<33){notice("Correction requires Android 13+");return;}
+        var saved=LayoutStore.loadSnapshot(this);if(saved.circles().isEmpty()){notice("Add at least one circle");return;}
+        long g=++sessionGeneration;
+        session=new CorrectionSession(this,new CorrectionSession.Listener(){
+            public void ready(){
+                if(stopping||g!=sessionGeneration||view!=null||session==null)return;
+                removeGuides();
+                correction=new CorrectionView(EditorService.this,saved.circles(),LayoutStore.guidesVisible(EditorService.this),session,()->correctionFailed(g,"Touchable region unavailable"));
+                WindowManager.LayoutParams p=new WindowManager.LayoutParams(-1,-1,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL|WindowManager.LayoutParams.FLAG_SPLIT_TOUCH|WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN|WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,PixelFormat.TRANSLUCENT);
+                p.gravity=Gravity.TOP|Gravity.LEFT;p.alpha=.55f;
+                try{
+                    wm.addView(correction,p);
+                    CorrectionView c=correction;
+                    c.post(()->{
+                        if(g!=sessionGeneration||c!=correction)return;
+                        if(c.getRootSurfaceControl()==null){correctionFailed(g,"Surface unavailable");return;}
+                        try{c.getRootSurfaceControl().setTouchableRegion(new android.graphics.Region());p.flags&=~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;wm.updateViewLayout(c,p);c.post(c::activate);notice("Experimental correction active — single corrected finger");}
+                        catch(RuntimeException e){correctionFailed(g,"Cannot enable correction");}
+                    });
+                    // Restore bubble above the touch overlay.
+                    if(bubble!=null){Button old=bubble;safeRemove(old);bubble=null;bubbleParams=null;showBubble();}
+                }catch(RuntimeException e){correctionFailed(g,"Cannot attach correction overlay");}
+            }
+            public void failed(String m){correctionFailed(g,m);}
+        });session.start();
+    }
+    private void correctionFailed(long g,String message){if(g!=sessionGeneration)return;stopCorrection();if(!stopping&&view==null){showGuides();notice(message);}}
+    private void notice(String message){android.widget.Toast.makeText(this,message,android.widget.Toast.LENGTH_LONG).show();}
     private void removeGuides(){if(guides!=null){safeRemove(guides);guides=null;}}
     private void showGuides(){
         removeGuides();
@@ -130,6 +169,6 @@ public final class EditorService extends Service {
     }
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);if(bubble!=null)bubble.post(this::updateBubblePosition);}
     private void safeRemove(View v){if(wm!=null&&v!=null)try{v.animate().cancel();wm.removeViewImmediate(v);}catch(IllegalArgumentException|IllegalStateException ignored){}}
-    public void onDestroy(){running=false;stopping=true;removeGuides();if(view!=null){safeRemove(view);view=null;}draft=null;if(bubble!=null){safeRemove(bubble);bubble=null;}bubbleParams=null;stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();}
+    public void onDestroy(){running=false;stopping=true;stopCorrection();removeGuides();if(view!=null){safeRemove(view);view=null;}draft=null;if(bubble!=null){safeRemove(bubble);bubble=null;}bubbleParams=null;stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();}
     public IBinder onBind(Intent i){return null;}
 }
