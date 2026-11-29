@@ -32,28 +32,29 @@ public final class TouchEngine {
         if (distance <= (double)best.inner()*best.inner()) return new Route(best.id(), x, y, false);
         return new Route(best.id(), best.x(), best.y(), true);
     }
-    public Route down(int pointer, float x, float y) {
+    public synchronized Route down(int pointer, float x, float y) {
+        if (pointer < 0 || pointer > 31 || !Float.isFinite(x) || !Float.isFinite(y)) return null;
         Route old = active.get(pointer);
         if (old != null) return old;
         Route route = choose(layout.get(), x, y);
         active.put(pointer, route);
         return route;
     }
-    public Route move(int pointer, float x, float y) {
+    public synchronized Route move(int pointer, float x, float y) {
         Route route = active.get(pointer);
         if (route == null) return null;
-        if (route.corrected()) return route;
+        if (route.corrected() || !Float.isFinite(x) || !Float.isFinite(y) || (route.x()==x && route.y()==y)) return route;
         Route updated = new Route(route.targetId(), x, y, false);
         active.put(pointer, updated);
         return updated;
     }
-    public Route up(int pointer, float x, float y) {
+    public synchronized Route up(int pointer, float x, float y) {
         Route route = move(pointer, x, y);
         active.remove(pointer);
         return route;
     }
-    public int activeCount() { return active.size(); }
-    public Map<Integer, Route> cancelAll() {
+    public synchronized int activeCount() { return active.size(); }
+    public synchronized Map<Integer, Route> cancelAll() {
         Map<Integer, Route> cancelled = Map.copyOf(active);
         active.clear();
         return cancelled;

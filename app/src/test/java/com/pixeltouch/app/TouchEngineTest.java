@@ -39,4 +39,29 @@ public class TouchEngineTest {
         e.down(1,20,0);e.publish(List.of(new TouchEngine.Target(2,20,0,5,40)));
         assertEquals(1,e.move(1,20,0).targetId());assertEquals(2,e.down(2,20,0).targetId());
     }
+    @Test public void rapid100kSequences(){
+        var e=new TouchEngine();e.publish(List.of(new TouchEngine.Target(1,100,100,5,50)));
+        for(int i=0;i<100000;i++){
+            int p=i%32;
+            assertTrue(e.down(p,120,100).corrected());
+            assertEquals(100,e.move(p,500,500).x(),0);
+            assertNotNull(e.up(p,500,500));
+        }
+        assertEquals(0,e.activeCount());
+    }
+    @Test public void denseMultitouchAndCancellation(){
+        var e=new TouchEngine();e.publish(List.of(new TouchEngine.Target(1,100,100,5,50)));
+        for(int cycle=0;cycle<2000;cycle++){
+            for(int p=0;p<10;p++)assertNotNull(e.down(p,120,100));
+            for(int p=9;p>=0;p--)assertNotNull(e.move(p,1000,1000));
+            if(cycle%2==0)assertEquals(10,e.cancelAll().size());
+            else for(int p=9;p>=0;p--)assertNotNull(e.up(p,1000,1000));
+            assertEquals(0,e.activeCount());
+        }
+    }
+    @Test public void malformedAndDuplicateEvents(){
+        var e=new TouchEngine();assertNull(e.down(-1,0,0));assertNull(e.down(32,0,0));assertNull(e.down(1,Float.NaN,0));
+        var route=e.down(1,4,5);assertSame(route,e.down(1,99,99));assertSame(route,e.move(1,4,5));
+        assertSame(route,e.move(1,Float.NaN,5));assertNotNull(e.up(1,4,5));assertNull(e.up(1,4,5));
+    }
 }

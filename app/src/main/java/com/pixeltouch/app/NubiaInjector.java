@@ -13,6 +13,7 @@ import rikka.shizuku.SystemServiceHelper;
 final class NubiaInjector {
     private final IBinder input;
     private boolean held;
+    private boolean uncertain;
     private int x,y;
     NubiaInjector() throws Exception {
         if(!Shizuku.pingBinder() || Shizuku.checkSelfPermission()!=0)
@@ -33,11 +34,12 @@ final class NubiaInjector {
         } finally {r.recycle();p.recycle();}
     }
     synchronized void down(int px,int py) throws Exception {
-        if(held) throw new IllegalStateException("Vendor slot already active");
+        if(held||uncertain) throw new IllegalStateException("Vendor slot busy or uncertain; no second DOWN");
         x=px;y=py;held=true;
-        try {send(0,x,y);} catch(Exception e){try{up();}catch(Exception ignored){}throw e;}
+        try {send(0,x,y);} catch(Exception e){uncertain=true;try{up();}catch(Exception release){e.addSuppressed(release);}throw e;}
     }
+    synchronized boolean needsRelease(){return held||uncertain;}
     synchronized void up() throws Exception {
-        if(held){send(2,x,y);held=false;}
+        if(held||uncertain){try{send(2,x,y);held=false;uncertain=false;}catch(Exception e){uncertain=true;throw e;}}
     }
 }
