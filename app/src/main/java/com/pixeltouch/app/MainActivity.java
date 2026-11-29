@@ -30,7 +30,7 @@ public final class MainActivity extends Activity {
         LinearLayout brand=card(root);LinearLayout identity=new LinearLayout(this);identity.setGravity(Gravity.CENTER_VERTICAL);
         ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.ic_pixeltouch);identity.addView(logo,new LinearLayout.LayoutParams(dp(56),dp(56)));
         LinearLayout names=new LinearLayout(this);names.setOrientation(LinearLayout.VERTICAL);names.setPadding(dp(12),0,0,0);
-        names.addView(Ui.label(this,"PIXELTOUCH",Ui.TEXT,22,true));names.addView(Ui.label(this,"0.11  /  FREEFORM MAT",Ui.MUTED,12,false));identity.addView(names);brand.addView(identity);
+        names.addView(Ui.label(this,"PIXELTOUCH",Ui.TEXT,22,true));names.addView(Ui.label(this,"0.12  /  FREEFORM MAT",Ui.MUTED,12,false));identity.addView(names);brand.addView(identity);
         LinearLayout connection=card(root);connection.addView(Ui.label(this,"SHIZUKU",Ui.MUTED,12,true));
         status=Ui.label(this,"Checking…",Ui.MUTED,16,true);connection.addView(status);
         button(connection,"Connect / refresh",Ui.CYAN,false,()->{try{if(Shizuku.pingBinder()&&Shizuku.checkSelfPermission()!=0)Shizuku.requestPermission(10);else update();}catch(RuntimeException e){update();}});
@@ -57,7 +57,7 @@ public final class MainActivity extends Activity {
             status.setText(granted?"● Connected":connected?"● Permission required":"● Disconnected");status.setTextColor(granted?Ui.MINT:connected?Ui.CYAN:Ui.RED);
         }catch(Exception e){status.setText("● Unavailable");status.setTextColor(Ui.RED);}
         boolean ok=Settings.canDrawOverlays(this);overlayStatus.setText(ok?"● Overlay permission granted":"● Overlay permission required");overlayStatus.setTextColor(ok?Ui.MINT:Ui.CYAN);
-        boolean running=EditorService.running;windowStatus.setText(running?"● Floating window active":"● Stopped");windowStatus.setTextColor(running?Ui.MINT:Ui.MUTED);
+        boolean running=EditorService.running;windowStatus.setText(running?"● "+EditorService.correctionStatus:"● Stopped");windowStatus.setTextColor(running?(EditorService.correctionStatus.startsWith("Error")?Ui.RED:EditorService.correctionStatus.startsWith("Active")?Ui.MINT:Ui.CYAN):Ui.MUTED);
     }
     @Override protected void onResume(){super.onResume();update();}
     @Override protected void onDestroy(){Shizuku.removeRequestPermissionResultListener(listener);Shizuku.removeBinderReceivedListener(received);Shizuku.removeBinderDeadListener(dead);super.onDestroy();}

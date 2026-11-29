@@ -33,7 +33,7 @@ final class EditorView extends android.widget.FrameLayout {
         panel=new LinearLayout(c);panel.setOrientation(LinearLayout.VERTICAL);panel.setBackground(Ui.card(c,0xf2141e2c,Ui.BORDER,15));panel.setPadding(dp(5),dp(3),dp(5),dp(4));
         LinearLayout header=new LinearLayout(c);header.setGravity(Gravity.CENTER_VERTICAL);
         Button minimize=new Button(c);minimize.setText("−");Ui.button(minimize,Ui.RED,false);minimize.setTextSize(21);
-        minimize.setContentDescription("Minimize floating editor");minimize.setOnClickListener(q->{runOnClose=save();close.run();});
+        minimize.setContentDescription("Minimize floating editor");minimize.setOnClickListener(q->{if(save()){runOnClose=true;close.run();}});
         header.addView(minimize,new LinearLayout.LayoutParams(dp(32),dp(32)));
         TextView heading=Ui.label(c,"  PIXELTOUCH   ⋮⋮",Ui.TEXT,11,true);heading.setGravity(Gravity.CENTER_VERTICAL);
         heading.setContentDescription("Drag to move editor");
@@ -43,8 +43,8 @@ final class EditorView extends android.widget.FrameLayout {
         addButton(row,"+ Add",()->{if(!editing||!canAdd())return; cancelDrag();circles.add(new LayoutStore.Circle(System.nanoTime(),.5f,.5f,.04f,.12f));selected=circles.size()-1;dirty=true;discardDeadline=0;refresh();});
         addButton(row,"Delete",()->{if(editing&&validSelection()){cancelDrag();circles.remove(selected);selected=-1;dirty=true;refresh();}});
         addButton(row,"Save",()->{if(save()){publish();resetTouches();runOnClose=true;close.run();}});
-        addButton(row,visible?"Hide":"Show",()->{});Button visibility=(Button)row.getChildAt(row.getChildCount()-1);
-        visibility.setOnClickListener(q->{visible=!visible;LayoutStore.setGuidesVisible(c,visible);visibility.setText(visible?"Hide":"Show");canvas.stopRadiusAnimation();canvas.invalidate();});
+        addButton(row,visible?"Visible":"Hidden",()->{});Button visibility=(Button)row.getChildAt(row.getChildCount()-1);
+        visibility.setOnClickListener(q->{visible=!visible;LayoutStore.setGuidesVisible(c,visible);visibility.setText(visible?"Visible":"Hidden");canvas.stopRadiusAnimation();canvas.invalidate();status.setText(visible?"Runtime guides visible":"Runtime guides transparent — correction stays enabled");});
         addToolbar(panel,row);
         LinearLayout tools=new LinearLayout(c);
         addButton(tools,"Mat first",()->{});Button priority=(Button)tools.getChildAt(tools.getChildCount()-1);
@@ -117,7 +117,7 @@ final class EditorView extends android.widget.FrameLayout {
     private boolean canAdd(){if(circles.size()<LayoutStore.MAX_CIRCLES)return true;status.setText("Maximum 256 circles");return false;}
     private void cancelDrag(){canvas.drag=-1;canvas.dragPointer=-1;canvas.cancelMatDrag();}
     private boolean save(){if(!MatShape.valid(mat)){status.setText("Invalid mat shape");return false;}
-        if(!dirty)return true;long next=LayoutStore.save(getContext(),circles,mat,revision);if(next<0){status.setText("Layout changed elsewhere — Reload before saving");return false;}revision=next;dirty=false;return true;}
+        long next=LayoutStore.save(getContext(),circles,mat,revision);if(next<0){status.setText("Layout changed elsewhere — Reload before saving");return false;}revision=next;dirty=false;return true;}
     void reloadLatest(){if(!dirty)replaceFromStore();}
     private void replaceFromStore(){var s=LayoutStore.loadSnapshot(getContext());resetTouches();circles.clear();circles.addAll(s.circles());mat.clear();mat.addAll(s.mat());revision=s.revision();selected=-1;refresh();}
     boolean prepareForOverlay(){return save();}

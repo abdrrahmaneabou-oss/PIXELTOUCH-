@@ -10,7 +10,7 @@ final class CorrectionView extends View {
     private final List<MatShape.Point> mat;
     private final Path matPath=new Path();
     private final boolean visible;
-    private final CorrectionSession session;
+    private CorrectionSession session;
     private final Runnable failure;
     private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
     private final DashPathEffect dash;
@@ -20,8 +20,8 @@ final class CorrectionView extends View {
     private int pointer=-1;
     private boolean enabled,failed,armed;
     private long generation;
-    CorrectionView(Context c,List<LayoutStore.Circle> circles,List<MatShape.Point> mat,boolean visible,CorrectionSession session,Runnable failure){
-        super(c);this.circles=List.copyOf(circles);this.mat=List.copyOf(mat);this.visible=visible;this.session=session;this.failure=failure;
+    CorrectionView(Context c,List<LayoutStore.Circle> circles,List<MatShape.Point> mat,boolean visible,Runnable failure){
+        super(c);this.circles=List.copyOf(circles);this.mat=List.copyOf(mat);this.visible=visible;this.failure=failure;setBackgroundColor(Color.TRANSPARENT);setWillNotDraw(false);
         float d=getResources().getDisplayMetrics().density;dash=new DashPathEffect(new float[]{5*d,4*d},0);paint.setStrokeWidth(Math.max(1,d));setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
     @Override protected void onSizeChanged(int w,int h,int oldw,int oldh){
@@ -29,23 +29,26 @@ final class CorrectionView extends View {
         if(w<=0||h<=0)return;
         var targets=LayoutStore.pixels(circles,w,h);engine.publishMat(targets,MatShape.pixels(mat,w,h));
         region=CorrectionRegion.build(targets,mat,w,h);
-        long g=++generation;post(()->{if(g==generation&&isAttachedToWindow()&&armed){enabled=true;applyRegion();}});
+        invalidate();long g=++generation;post(()->{if(g==generation&&isAttachedToWindow()&&armed){enabled=true;restoreWhenIdle(g);}});
     }
-    void activate(){armed=true;enabled=true;applyRegion();}
-    private void applyRegion(){
-        if(!isAttachedToWindow()||failed)return;
-        if(android.os.Build.VERSION.SDK_INT<33){fail();return;}
+    boolean hasRegion(){return !region.isEmpty();}
+    String regionBounds(){return region.getBounds().toShortString();}
+    boolean activate(CorrectionSession ready){session=ready;failed=false;armed=true;enabled=true;return applyRegion();}
+    void disarm(){armed=false;enabled=false;generation++;release();if(isAttachedToWindow()&&android.os.Build.VERSION.SDK_INT>=33){try{var s=getRootSurfaceControl();if(s!=null)s.setTouchableRegion(new Region());}catch(RuntimeException ignored){}}session=null;}
+    private boolean applyRegion(){
+        if(!isAttachedToWindow()||failed)return false;
+        if(android.os.Build.VERSION.SDK_INT<33){fail();return false;}
         var surface=getRootSurfaceControl();
-        if(surface==null){fail();return;}
-        try{surface.setTouchableRegion(enabled&&!session.busy()?region:new Region());}catch(RuntimeException ex){fail();}
+        if(surface==null){fail();return false;}
+        try{surface.setTouchableRegion(enabled&&armed&&session!=null&&!session.busy()?region:new Region());return true;}catch(RuntimeException ex){fail();return false;}
     }
     private void fail(){if(failed)return;failed=true;enabled=false;release();post(failure);}
     private void release(){
-        if(hold!=null){session.up(hold);hold=null;}
+        if(hold!=null){if(session!=null)session.up(hold);hold=null;}
         pointer=-1;engine.clear();
     }
     private void restoreWhenIdle(long g){
-        if(g!=generation||failed||!isAttachedToWindow())return;
+        if(g!=generation||failed||!armed||session==null||!isAttachedToWindow())return;
         if(session.faulted()){fail();return;}
         if(session.busy()){postDelayed(()->restoreWhenIdle(g),8);return;}
         applyRegion();
@@ -53,14 +56,14 @@ final class CorrectionView extends View {
     @Override public boolean onTouchEvent(MotionEvent e){
         int action=e.getActionMasked(),i=e.getActionIndex();
         if(action==MotionEvent.ACTION_CANCEL){release();restoreWhenIdle(++generation);return true;}
-        if(!enabled||failed||e.getPointerCount()==0)return true;
+        if(!enabled||!armed||failed||session==null||e.getPointerCount()==0||i>=e.getPointerCount())return true;
         if(action==MotionEvent.ACTION_DOWN){
             if(hold!=null){release();fail();return true;}
             int id=e.getPointerId(i);var r=engine.down(id,e.getX(i),e.getY(i));
             if(r==null||!r.corrected()){engine.clear();return true;}
             int[] xy=new int[2];getLocationOnScreen(xy);
             hold=session.down(Math.round(r.x())+xy[0],Math.round(r.y())+xy[1]);pointer=hold==null?-1:id;
-            if(hold==null){engine.clear();return true;}
+            if(hold==null){engine.clear();restoreWhenIdle(++generation);return true;}
             // Keep existing captured gesture, but stop accepting new DOWNs until this slot releases.
             applyRegion();
         }else if((action==MotionEvent.ACTION_POINTER_UP||action==MotionEvent.ACTION_UP)&&pointer==e.getPointerId(i)){
@@ -74,5 +77,5 @@ final class CorrectionView extends View {
         MatDrawing.draw(c,paint,matPath,mat,w,h,getResources().getDisplayMetrics().density,false,-1);
         paint.setStyle(Paint.Style.STROKE);paint.setPathEffect(null);for(var t:circles){float x=t.x()*w,y=t.y()*h;paint.setColor(Ui.MINT);c.drawCircle(x,y,t.inner()*scale,paint);}
     }
-    @Override protected void onDetachedFromWindow(){armed=false;enabled=false;generation++;release();super.onDetachedFromWindow();}
+    @Override protected void onDetachedFromWindow(){disarm();super.onDetachedFromWindow();}
 }

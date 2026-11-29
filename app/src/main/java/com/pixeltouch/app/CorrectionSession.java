@@ -19,9 +19,11 @@ final class CorrectionSession {
         public void onServiceDisconnected(ComponentName n){main.post(()->fail("Shizuku disconnected"));}
     };
     CorrectionSession(Context c,Listener l){context=c;listener=l;}
-    void start(){
+    void start(){start(0);}
+    private void start(int attempt){
+        if(closed)return;
+        if(retiring){if(attempt>=100){fail("Previous vendor release pending");return;}main.postDelayed(()->start(attempt+1),50);return;}
         try{
-            if(retiring)throw new IllegalStateException("Previous vendor release pending");
             if(!Shizuku.pingBinder()||Shizuku.checkSelfPermission()!=0||Shizuku.getUid()!=2000)throw new IllegalStateException("Shizuku ADB mode and permission required");
             args=new Shizuku.UserServiceArgs(new ComponentName(context.getPackageName(),NubiaUserService.class.getName())).processNameSuffix("pixeltouch_input").daemon(false).tag("pixeltouch-correction-v1").version(1);
             bound=true;Shizuku.bindUserService(args,connection);
